@@ -220,3 +220,11 @@ cargo clippy --all-targets -- -D warnings
 ```
 
 To add a scan rule, give it an entry in `src/rules.rs` that cites Rattle's docs, report it from `src/source.rs` or `src/manifest.rs`, and add a case to the tests. The Bazel rules that `scan` shows and `init` writes both come from `src/bazel.rs`.
+
+## License
+
+Copyright 2026 mountainment.
+
+Licensed under the [Apache License, Version 2.0](LICENSE).
+
+rattleify's rules summarize the documentation of [Rattle](https://github.com/anthropics/rattle), and the module files that `init` writes follow Rattle's example in `rattle/tests/outside`. Rattle is copyright Anthropic PBC and is licensed under the Apache License, Version 2.0 as well.

@@ -4,6 +4,7 @@ version = "0.2.0"
 edition = "2024"
 description = "Check how ready a Rust crate is for Rattle, Anthropic's verified Rust-like language. Unofficial."
 readme = "README.md"
+license = "Apache-2.0"
 keywords = ["rattle", "verification", "porting", "lint"]
 categories = ["command-line-utilities", "development-tools"]
 
