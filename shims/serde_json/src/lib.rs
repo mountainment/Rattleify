@@ -57,15 +57,16 @@ macro_rules! json {
     };
 }
 
-// The rules follow the real crate's, which read the tokens one by one. The
-// difference is in what they write: each call writes one expression, where the real
-// crate's writes a `let` and a row of `insert` calls for an object.
+// The rules follow the real crate's, which read the tokens one by one. They differ
+// in what they write: each call writes one expression and no statement, where the
+// real crate's writes a `let` and a row of `insert` calls for an object. And an
+// entry takes two calls here and three there, so a literal that is not too long
+// for the real macro is not too long for this one.
 //
 // `json_internal!(@array [done,] rest)` reads the items of an array.
-// `json_internal!(@object [done,] (key so far) (rest) (rest))` reads the entries of
-// an object, where each one that is done is a `(key, value)` pair. The rest is
+// `json_internal!(@object (done) (key so far) (rest) (rest))` reads the entries of
+// an object, where `done` is the expression of the object so far. The rest is
 // there twice so that one copy can be matched and the other reported in an error.
-// `json_internal!(@entry [done,] [key] (value) rest)` adds one entry.
 #[macro_export]
 #[doc(hidden)]
 macro_rules! json_internal {
@@ -124,113 +125,147 @@ macro_rules! json_internal {
         $crate::json_unexpected!($unexpected)
     };
 
-    // Every entry is read.
-    (@object [$($pairs:expr,)*] () () ()) => {
-        $crate::__private::object(vec![$($pairs,)*])
+    // Every entry is read, and the last had a comma after it.
+    (@object ($object:expr) () () ()) => {
+        $crate::Value::Object($object)
     };
 
-    // Adds an entry that has a comma after it.
-    (@entry [$($pairs:expr,)*] [$($key:tt)+] ($value:expr) , $($rest:tt)*) => {
+    // The next value is `null`: with a comma after it, as the last entry, or with
+    // something else after it. The same three follow for each kind of value.
+    (@object ($object:expr) ($($key:tt)+) (: null , $($rest:tt)*) $copy:tt) => {
         $crate::json_internal!(
             @object
-            [$($pairs,)* ($crate::__private::key($($key)+), $value),]
+            ($crate::__private::with($object, $crate::__private::key($($key)+), $crate::json_internal!(null)))
+            () ($($rest)*) ($($rest)*)
+        )
+    };
+    (@object ($object:expr) ($($key:tt)+) (: null) $copy:tt) => {
+        $crate::Value::Object(
+            $crate::__private::with($object, $crate::__private::key($($key)+), $crate::json_internal!(null))
+        )
+    };
+    (@object ($object:expr) ($($key:tt)+) (: null $unexpected:tt $($rest:tt)*) $copy:tt) => {
+        $crate::json_unexpected!($unexpected)
+    };
+
+    // The next value is `true`.
+    (@object ($object:expr) ($($key:tt)+) (: true , $($rest:tt)*) $copy:tt) => {
+        $crate::json_internal!(
+            @object
+            ($crate::__private::with($object, $crate::__private::key($($key)+), $crate::json_internal!(true)))
+            () ($($rest)*) ($($rest)*)
+        )
+    };
+    (@object ($object:expr) ($($key:tt)+) (: true) $copy:tt) => {
+        $crate::Value::Object(
+            $crate::__private::with($object, $crate::__private::key($($key)+), $crate::json_internal!(true))
+        )
+    };
+    (@object ($object:expr) ($($key:tt)+) (: true $unexpected:tt $($rest:tt)*) $copy:tt) => {
+        $crate::json_unexpected!($unexpected)
+    };
+
+    // The next value is `false`.
+    (@object ($object:expr) ($($key:tt)+) (: false , $($rest:tt)*) $copy:tt) => {
+        $crate::json_internal!(
+            @object
+            ($crate::__private::with($object, $crate::__private::key($($key)+), $crate::json_internal!(false)))
+            () ($($rest)*) ($($rest)*)
+        )
+    };
+    (@object ($object:expr) ($($key:tt)+) (: false) $copy:tt) => {
+        $crate::Value::Object(
+            $crate::__private::with($object, $crate::__private::key($($key)+), $crate::json_internal!(false))
+        )
+    };
+    (@object ($object:expr) ($($key:tt)+) (: false $unexpected:tt $($rest:tt)*) $copy:tt) => {
+        $crate::json_unexpected!($unexpected)
+    };
+
+    // The next value is an array.
+    (@object ($object:expr) ($($key:tt)+) (: [$($array:tt)*] , $($rest:tt)*) $copy:tt) => {
+        $crate::json_internal!(
+            @object
+            ($crate::__private::with($object, $crate::__private::key($($key)+), $crate::json_internal!([$($array)*])))
+            () ($($rest)*) ($($rest)*)
+        )
+    };
+    (@object ($object:expr) ($($key:tt)+) (: [$($array:tt)*]) $copy:tt) => {
+        $crate::Value::Object(
+            $crate::__private::with($object, $crate::__private::key($($key)+), $crate::json_internal!([$($array)*]))
+        )
+    };
+    (@object ($object:expr) ($($key:tt)+) (: [$($array:tt)*] $unexpected:tt $($rest:tt)*) $copy:tt) => {
+        $crate::json_unexpected!($unexpected)
+    };
+
+    // The next value is an object.
+    (@object ($object:expr) ($($key:tt)+) (: {$($map:tt)*} , $($rest:tt)*) $copy:tt) => {
+        $crate::json_internal!(
+            @object
+            ($crate::__private::with($object, $crate::__private::key($($key)+), $crate::json_internal!({$($map)*})))
+            () ($($rest)*) ($($rest)*)
+        )
+    };
+    (@object ($object:expr) ($($key:tt)+) (: {$($map:tt)*}) $copy:tt) => {
+        $crate::Value::Object(
+            $crate::__private::with($object, $crate::__private::key($($key)+), $crate::json_internal!({$($map)*}))
+        )
+    };
+    (@object ($object:expr) ($($key:tt)+) (: {$($map:tt)*} $unexpected:tt $($rest:tt)*) $copy:tt) => {
+        $crate::json_unexpected!($unexpected)
+    };
+
+    // The next value is an expression with a comma after it.
+    (@object ($object:expr) ($($key:tt)+) (: $value:expr , $($rest:tt)*) $copy:tt) => {
+        $crate::json_internal!(
+            @object
+            ($crate::__private::with($object, $crate::__private::key($($key)+), $crate::json_internal!($value)))
             () ($($rest)*) ($($rest)*)
         )
     };
 
-    // Something else after an entry.
-    (@entry [$($pairs:expr,)*] [$($key:tt)+] ($value:expr) $unexpected:tt $($rest:tt)*) => {
-        $crate::json_unexpected!($unexpected)
-    };
-
-    // Adds the last entry, which has no comma after it.
-    (@entry [$($pairs:expr,)*] [$($key:tt)+] ($value:expr)) => {
-        $crate::__private::object(vec![$($pairs,)* ($crate::__private::key($($key)+), $value)])
-    };
-
-    // The next value is `null`.
-    (@object [$($pairs:expr,)*] ($($key:tt)+) (: null $($rest:tt)*) $copy:tt) => {
-        $crate::json_internal!(
-            @entry [$($pairs,)*] [$($key)+] ($crate::json_internal!(null)) $($rest)*
-        )
-    };
-
-    // The next value is `true`.
-    (@object [$($pairs:expr,)*] ($($key:tt)+) (: true $($rest:tt)*) $copy:tt) => {
-        $crate::json_internal!(
-            @entry [$($pairs,)*] [$($key)+] ($crate::json_internal!(true)) $($rest)*
-        )
-    };
-
-    // The next value is `false`.
-    (@object [$($pairs:expr,)*] ($($key:tt)+) (: false $($rest:tt)*) $copy:tt) => {
-        $crate::json_internal!(
-            @entry [$($pairs,)*] [$($key)+] ($crate::json_internal!(false)) $($rest)*
-        )
-    };
-
-    // The next value is an array.
-    (@object [$($pairs:expr,)*] ($($key:tt)+) (: [$($array:tt)*] $($rest:tt)*) $copy:tt) => {
-        $crate::json_internal!(
-            @entry [$($pairs,)*] [$($key)+] ($crate::json_internal!([$($array)*])) $($rest)*
-        )
-    };
-
-    // The next value is an object.
-    (@object [$($pairs:expr,)*] ($($key:tt)+) (: {$($map:tt)*} $($rest:tt)*) $copy:tt) => {
-        $crate::json_internal!(
-            @entry [$($pairs,)*] [$($key)+] ($crate::json_internal!({$($map)*})) $($rest)*
-        )
-    };
-
-    // The next value is an expression with a comma after it.
-    (@object [$($pairs:expr,)*] ($($key:tt)+) (: $value:expr , $($rest:tt)*) $copy:tt) => {
-        $crate::json_internal!(
-            @entry [$($pairs,)*] [$($key)+] ($crate::json_internal!($value)) , $($rest)*
-        )
-    };
-
     // The last value is an expression with no comma after it.
-    (@object [$($pairs:expr,)*] ($($key:tt)+) (: $value:expr) $copy:tt) => {
-        $crate::json_internal!(
-            @entry [$($pairs,)*] [$($key)+] ($crate::json_internal!($value))
+    (@object ($object:expr) ($($key:tt)+) (: $value:expr) $copy:tt) => {
+        $crate::Value::Object(
+            $crate::__private::with($object, $crate::__private::key($($key)+), $crate::json_internal!($value))
         )
     };
 
     // The last entry has no value. No rule takes no tokens, so this reports
     // "unexpected end of macro invocation".
-    (@object [$($pairs:expr,)*] ($($key:tt)+) (:) $copy:tt) => {
+    (@object ($object:expr) ($($key:tt)+) (:) $copy:tt) => {
         $crate::json_internal!()
     };
 
     // The last entry has no colon and no value. As above.
-    (@object [$($pairs:expr,)*] ($($key:tt)+) () $copy:tt) => {
+    (@object ($object:expr) ($($key:tt)+) () $copy:tt) => {
         $crate::json_internal!()
     };
 
     // A colon with no key before it. This reports "no rules expected the token `:`".
-    (@object [$($pairs:expr,)*] () (: $($rest:tt)*) ($colon:tt $($copy:tt)*)) => {
+    (@object ($object:expr) () (: $($rest:tt)*) ($colon:tt $($copy:tt)*)) => {
         $crate::json_unexpected!($colon)
     };
 
     // A comma inside a key. This reports "no rules expected the token `,`".
-    (@object [$($pairs:expr,)*] ($($key:tt)*) (, $($rest:tt)*) ($comma:tt $($copy:tt)*)) => {
+    (@object ($object:expr) ($($key:tt)*) (, $($rest:tt)*) ($comma:tt $($copy:tt)*)) => {
         $crate::json_unexpected!($comma)
     };
 
     // The key is a whole expression in parentheses.
-    (@object [$($pairs:expr,)*] () (($key:expr) : $($rest:tt)*) $copy:tt) => {
-        $crate::json_internal!(@object [$($pairs,)*] ($key) (: $($rest)*) (: $($rest)*))
+    (@object ($object:expr) () (($key:expr) : $($rest:tt)*) $copy:tt) => {
+        $crate::json_internal!(@object ($object) ($key) (: $($rest)*) (: $($rest)*))
     };
 
     // A colon can't be part of a key.
-    (@object [$($pairs:expr,)*] ($($key:tt)*) (: $($unexpected:tt)+) $copy:tt) => {
+    (@object ($object:expr) ($($key:tt)*) (: $($unexpected:tt)+) $copy:tt) => {
         $crate::json_expect_expr_comma!($($unexpected)+)
     };
 
     // Moves one more token into the key.
-    (@object [$($pairs:expr,)*] ($($key:tt)*) ($tt:tt $($rest:tt)*) $copy:tt) => {
-        $crate::json_internal!(@object [$($pairs,)*] ($($key)* $tt) ($($rest)*) ($($rest)*))
+    (@object ($object:expr) ($($key:tt)*) ($tt:tt $($rest:tt)*) $copy:tt) => {
+        $crate::json_internal!(@object ($object) ($($key)* $tt) ($($rest)*) ($($rest)*))
     };
 
     // What a whole value is.
@@ -260,7 +295,7 @@ macro_rules! json_internal {
     };
 
     ({ $($tt:tt)+ }) => {
-        $crate::json_internal!(@object [] () ($($tt)+) ($($tt)+))
+        $crate::json_internal!(@object ($crate::Map::new()) () ($($tt)+) ($($tt)+))
     };
 
     // Any other expression is borrowed and converted.
@@ -300,13 +335,10 @@ pub mod __private {
         key.into()
     }
 
-    /// The object of a `json!`. Of two entries with one key, the first keeps its
-    /// place and the second gives the value, as a row of `insert` calls would.
-    pub fn object(entries: Vec<(String, Value)>) -> Value {
-        let mut map = Map::new();
-        for entry in entries {
-            map.insert(entry.0, entry.1);
-        }
-        Value::Object(map)
+    /// The object of a `json!` with one more entry. A key that the object has
+    /// already keeps its place and gets the new value, as with `insert`.
+    pub fn with(mut object: Map<String, Value>, key: String, value: Value) -> Map<String, Value> {
+        object.insert(key, value);
+        object
     }
 }

@@ -802,11 +802,11 @@ pub const ADVICE: &[Advice] = &[
         rules: &[],
     },
     Advice {
-        text: "The logic names no outside crate. Rattle has no package manager, so what a crate would do is written with std in src/port.rs or in a module of this crate.",
-        rules: &["R702", "R003"],
+        text: "The logic names no outside crate but serde_json and serde. For those two rattleify writes stand-ins with Value, Map, Number, the json macro and the from and to functions, and with no derives, so no struct of the port goes through JSON. Rattle has no package manager, so what another crate would do is written with std in src/port.rs or in a module of this crate.",
+        rules: &["R702", "R703", "R003"],
     },
     Advice {
-        text: "The logic uses nothing that src/lib.rs defines. A helper that both halves need goes in a module of its own, which the bindings call.",
+        text: "The logic uses no function, static or type with an impl that src/lib.rs defines. A plain struct or enum there, with built-in derives alone, is fine. A helper that both halves need goes in a module of its own, which the bindings call.",
         rules: &["R701"],
     },
     Advice {

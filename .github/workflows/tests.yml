@@ -60,6 +60,34 @@ jobs:
           text=$(grep -v -E '^\s*(Compiling|Checking|Downloaded|Downloading) ' clippy.log 2>/dev/null | tail -n 80 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
           echo "::error title=Format or Clippy failed::$text"
 
+  stand-in:
+    name: The serde_json stand-in against the real crate
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Use the newest stable Rust
+        run: rustup update stable --no-self-update && rustup default stable && rustup component add rustfmt clippy
+      # The package in tests/shim builds the stand-in's own source as its library, and has the
+      # real serde_json beside it, so each test runs the same steps through both.
+      - name: Compare them, with objects in the order they were written
+        shell: bash
+        run: cargo test --locked --manifest-path tests/shim/Cargo.toml 2>&1 | tee shim.log
+      - name: Compare them, with objects sorted by key
+        shell: bash
+        run: cargo test --locked --manifest-path tests/shim/Cargo.toml --no-default-features 2>&1 | tee -a shim.log
+      - name: Check its formatting and run Clippy
+        shell: bash
+        run: |
+          cargo fmt --manifest-path tests/shim/Cargo.toml --check 2>&1 | tee -a shim.log
+          cargo clippy --locked --manifest-path tests/shim/Cargo.toml --all-targets -- -D warnings 2>&1 | tee -a shim.log
+      - name: Show what failed
+        if: failure()
+        shell: bash
+        run: |
+          text=$(grep -v -E '^\s*(Compiling|Checking|Downloaded|Downloading) ' shim.log 2>/dev/null | tail -n 60 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::error title=The stand-in differs from the real serde_json::$text"
+
   oldest:
     name: Oldest supported Rust
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository

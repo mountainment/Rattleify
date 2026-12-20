@@ -683,12 +683,10 @@ impl FromJson for Number {
     }
 }
 
-// Copied from the real crate: `null` gives an empty object.
 impl FromJson for Map<String, Value> {
     fn from_json(value: Value) -> Result<Map<String, Value>> {
         match value {
             Value::Object(map) => Ok(map),
-            Value::Null => Ok(Map::new()),
             other => Err(invalid_type(&other, "a map")),
         }
     }
@@ -758,8 +756,16 @@ impl FromJson for f64 {
     }
 }
 
+// An integer becomes the nearest `f32` in one step, as in the real crate. Going
+// through an `f64` would round twice, and now and then give the other neighbour.
 impl FromJson for f32 {
     fn from_json(value: Value) -> Result<f32> {
+        if let Some(unsigned) = value.as_u64() {
+            return Ok(unsigned as f32);
+        }
+        if let Some(signed) = value.as_i64() {
+            return Ok(signed as f32);
+        }
         match value.as_f64() {
             Some(float) => Ok(float as f32),
             None => Err(invalid_type(&value, "f32")),

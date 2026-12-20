@@ -19,10 +19,11 @@ Version 0.4 has four commands: `scan`, `init`, `port-rules` and `rules`. A comma
 The files that `init` writes follow Rattle's documentation and its own example of an outside project. GitHub checks them whenever the code changes, with a [build of Rattle made by the community](https://github.com/rattle-tools/rattle-toolchain), not by Anthropic. From what `init` wrote, Rattle there:
 
 - builds one small crate, without proofs and with them, and runs its test
-- builds the logic of a sample port of C, runs the replay of its recording, and runs the whole port joined under a C program
-- builds the logic of the example ports in Rust Anything's own repository, fetched at a fixed commit, and runs their replays ([what came of it](#what-rattle-made-of-real-ports))
+- builds the logic of two sample ports, of C and of TypeScript, without proofs and with them, and runs the replays of their recordings. The second uses the stand-in for `serde_json`
+- runs the sample port of C as a whole, joined under a C program
+- builds the logic of 34 of the 49 example ports in Rust Anything's own repository, with proofs, and runs their replays ([what came of it](#what-rattle-made-of-real-ports))
 
-**No crate of any size has been built**, and none of this makes a port correct beyond the cases in its recording. For any other crate the first build is the check.
+**No crate of any size has been built**: the largest is a few hundred lines. None of this makes a port correct beyond the cases in its recording. For any other crate the first build is the check.
 
 Rattle itself is a research preview that Anthropic doesn't maintain. Don't use it, or a port made with this tool, in production.
 
@@ -128,7 +129,7 @@ Dependencies that a build for x86-64 Linux needs: 32 crates
 
 ### For scripts and agents
 
-`--json` prints the whole report. Each entry of `crates` has the crate's `name`, its `verdict` and its `findings`. A [port](#ports-made-with-rust-anything) also has a `port` object: its `language`, `original` and `bridge`, the `modules`, `files` and `lines` of its logic, the `outside_crates` that the logic names, the verdict on its `bindings`, and its `recording` with the number of `cases`, how many are `replayed` in how many `tests`, and why the others are `skipped`. A finding has its `rule`, `severity` and `message`, the `file`, `line` and `column` where it has them, `test_only`, and `when` if it depends on a condition such as a feature. The JSON always lists every place, as `--all` does.
+`--json` prints the whole report. Each entry of `crates` has the crate's `name`, its `verdict` and its `findings`. A [port](#ports-made-with-rust-anything) also has a `port` object: its `language`, `original` and `bridge`, the `modules`, `files` and `lines` of its logic, the `outside_crates` that the logic names (each with `stand_in` if rattleify writes one for it), the `shared_types` that it takes from `src/lib.rs`, the verdict on its `bindings`, and its `recording` with the number of `cases`, how many are `replayed` in how many `tests`, and why the others are `skipped`. A finding has its `rule`, `severity` and `message`, the `file`, `line` and `column` where it has them, `test_only`, and `when` if it depends on a condition such as a feature. The JSON always lists every place, as `--all` does.
 
 With `--deps` the report also has a `dependency_tree`. It has the counts `blocked`, `needs_work` and `no_known_blockers`, and its `crates`. Each of those has its `name`, `version`, `source` and `verdict`, its `blockers` (each `rule` with the number of `places` and the `first` one), the chain of crates that it is `needed_by`, and the `path` of its source.
 
@@ -258,13 +259,17 @@ So rattleify judges and sets up the logic alone, and leaves the bindings to Carg
 labels_rs (edition 2021) in port-js
   A port of `src/labels.ts` (TypeScript) that Rust Anything made. Rattle is to build its logic,
   and the verdict is on that.
-  Logic: 3 files with 61 lines (src/js.rs, src/port.rs, src/port/words.rs). It names 1 outside
+  Logic: 3 files with 71 lines (src/js.rs, src/port.rs, src/port/words.rs). It names 1 outside
     crate: serde_json (`rattleify init` writes a stand-in).
   Bindings: BLOCKED, with 5 blockers. They stay with Cargo, and `--whole` judges the crate as
     one.
-  Recording: `cases.jsonl` has 11 cases, and `rattleify init` writes 9 of them as 4 tests.
+  Recording: `cases.jsonl` has 15 cases, and `rattleify init` writes 11 of them as 6 tests.
+      1 case not replayed: `countLabels`: a marker in the value isn't whole, so only Rust
+        Anything's bridge knows what the port gets
       1 case not replayed: `countLabels`: the call changed an argument or printed, which a check
         of its result doesn't show
+      1 case not replayed: `countLabels`: the original's language refused the call before the
+        function ran, which is the bindings' to do
       1 case not replayed: `describe`: `src/port.rs` has no `pub fn describe` whose types a
         literal can have
   NEEDS WORK: no blocker found, but there is work below
@@ -272,8 +277,9 @@ labels_rs (edition 2021) in port-js
 
 - **What counts as a port.** A crate with a `src/port.rs` and either a `rust-anything.json` or a description that names rust-anything.
 - **What counts as its logic.** The module `port`, and each of the crate's own modules that it names, such as a `js` or `utf16` helper. The rest is bindings.
+- **Plain types come along.** A port of C often keeps a C struct in `src/lib.rs` that both halves use. A struct, enum, type alias or constant there goes with the logic if it has only built-in derives, nothing implemented for it in `src/lib.rs`, and no other root item in it than such types. `scan` names them, and `init` repeats them in the logic's root.
 - **The verdict and the exit code are the logic's.** The report still lists what was found in the bindings, in a short form, and says what they come to alone. In `--json`, the crate has a `port` object, and each finding has a `part` that is `logic` or `bindings`.
-- **Three rules are only for ports.** R701 is a blocker: the logic uses something that `src/lib.rs` defines, so it can't be built alone. R702 is setup: the logic names an outside crate, which Rattle would have to build too. R703 is for review: the logic names a crate that rattleify [stands in for](#stand-ins-for-serde_json-and-serde).
+- **Three rules are only for ports.** R701 is a blocker: the logic uses something else that `src/lib.rs` defines, such as a function or a type with code of its own, so it can't be built alone. R702 is setup: the logic names an outside crate, which Rattle would have to build too. R703 is for review: the logic names a crate that rattleify [stands in for](#stand-ins-for-serde_json-and-serde).
 - **`--whole`** takes the port as any other crate, with `scan` and with `init`.
 
 ### What `init` writes for a port
@@ -282,7 +288,7 @@ Besides the Bazel files, `init` writes two source files into the port's `src/`. 
 
 | File | What |
 |---|---|
-| `src/rattle_port.rs` | The root of the logic's own crate. It declares `port` and the helper modules as `src/lib.rs` does, and repeats its re-exports of them. |
+| `src/rattle_port.rs` | The root of the logic's own crate. It declares `port` and the helper modules as `src/lib.rs` does, and repeats its re-exports of them and the plain types that the logic takes from it. |
 | `src/rattle_replay.rs` | The recording, as tests. Each recorded call becomes a call of the port's function with the same arguments and a check of what comes back. |
 
 `bazel test //...` then builds the logic with Rattle and runs the replay, so Rattle's build is checked against the original program, not only against rustc's build of the port. Rattle panics on overflow where a release build of Rust wraps, so the two can differ.
@@ -294,9 +300,13 @@ Besides the Bazel files, `init` writes two source files into the port's `src/`. 
 - cases of a class, of an `async fn`, or of a function with another type, such as a struct of the port's own
 - calls that printed or changed an argument, since only the result is checked
 - calls where the C original crashed, where its behavior was undefined
+- calls that PHP refused for an argument's type before the function ran, which the bindings answer for
+- JSON values with a marker that isn't whole, such as `{"$num": "x", "y": 1}`: Rust Anything's bridge decides what the port gets for those
 - more than the first 1,000 cases of one function
 
 Floats have to match bit for bit, with any NaN equal to any other. A port that was recorded with a float tolerance can fail here and pass Rust Anything's own gate. An error that the original raised has to come back as an `Err`, or as a panic if the function has no `Result`; its message isn't compared.
+
+JSON results are compared with their keys in any order. Where the original's language has one kind of number (TypeScript, JavaScript, Go, C#, Swift, or a language that the port doesn't name), 2 and 2.0 are one result, since its JSON can't tell them apart. JSON arguments keep the order of their keys from the recording.
 
 ### Stand-ins for `serde_json` and `serde`
 
@@ -326,9 +336,14 @@ rattleify init path/to/port --join check.c --unproved
 bazel run //:check
 ```
 
-`--join` takes a C file in the port's folder. `init` then also writes a rule for the whole port (`NAME_abi`, without proofs, since the bindings have `unsafe` code), a C library of what it exports, a `cc_binary` of your file, and a `rattle_join` that puts the two together. It adds `rules_cc` to `MODULE.bazel`.
+`--join` takes a C file in the port's folder. `init` then also writes:
 
-No verdict covers a joined program. A port that allocates also needs a `#[global_allocator]`, which Rattle gives only to a crate with a `main`, and `init` doesn't add one.
+- a rule for the whole port (`NAME_abi`), without proofs, since the bindings have `unsafe` code
+- `src/rattle_allocator.rs` and a rule for it (`NAME_allocator`). Rattle gives its default allocator only to a crate with a `main`, so this small crate marks Rattle's own heap as the port's allocator
+- a C library of what the port exports, a `cc_binary` of your file, and a `rattle_join` that puts the two together
+- `rules_cc` in `MODULE.bazel`
+
+No verdict covers a joined program, and none of it is proved. Rattle on GitHub joins rattleify's sample port of C this way and runs the result; no real port has been joined.
 
 ### Rules for whoever writes the port
 
@@ -337,7 +352,31 @@ rattleify port-rules                    # the rules, as lines
 rattleify port-rules --commands .       # a `rust-anything rules . --add '..'` command for each
 ```
 
-Rust Anything keeps a repository's port rules in `rust/RULES.md` and gives them to every agent that ports a unit. `port-rules` prints a set that keeps the logic inside what Rattle builds: no outside crates, nothing from `src/lib.rs`, no `unsafe`, overflow spelled out, and so on. Each names the `scan` rules that check it.
+Rust Anything keeps a repository's port rules in `rust/RULES.md` and gives them to every agent that ports a unit. `port-rules` prints a set that keeps the logic inside what Rattle builds: no outside crates but the two with stand-ins, no code from `src/lib.rs`, no `unsafe`, overflow spelled out, and so on. Each names the `scan` rules that check it.
+
+### What Rattle made of real ports
+
+Rust Anything's own repository has 49 example ports, from TypeScript, C, Go, Ruby, Java, PHP, Python and C#. On GitHub, [a workflow](.github/workflows/ports.yml) fetches them at a fixed commit, runs `scan` and `init` on each, and has Rattle build and test what `init` wrote. None of their code is in this repository. With version 0.4:
+
+| What happened | Ports |
+|---|---|
+| Rattle built the logic, without proofs and with them | 34 |
+| Not tried: the logic names an outside crate that rattleify has no stand-in for, such as `regex`, `rayon`, `indexmap` or another port | 12 |
+| Not tried: the logic has an attribute that needs a procedural macro | 2 |
+| Failed: the logic needs a type with code of its own from the bindings (R701), and Rattle refuses those bindings | 1 |
+
+Of the 34 that build:
+
+- **15 use the stand-ins** for `serde_json` or `serde`, which Rattle builds with proofs as well.
+- **24 have a recording that `init` turned into tests.** In 23 of them every test passes under the proved build and under rustc alike, over 31,708 recorded cases. In the last, the port's own test of how a float is printed fails against the stand-in under both; its 853 replayed cases pass.
+- **10 have nothing to replay.** Nine ports of ffmpeg functions come without recorded cases, and one port of Python takes a type of its own in every function.
+
+What that does and doesn't show:
+
+- **The proofs are of memory safety.** No contract about what a function computes was written or proved.
+- **The replay is as wide as the recording.** It has the cases that could be written as literals, up to 1,000 for each function.
+- **Only the logic ran under Rattle.** The bindings of these ports were never built by it, so none of them ran as a whole.
+- **These are small crates,** of a few hundred lines each. The first build with proofs in a fresh checkout takes about ten minutes on GitHub's machines, mostly for the standard library, and each one after it takes seconds.
 
 ## What rattleify can't see
 

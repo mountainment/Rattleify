@@ -444,7 +444,7 @@ fn port_rules_come_as_lines_commands_or_json() {
     assert_eq!(lines.status.code(), Some(0));
     let text = String::from_utf8_lossy(&lines.stdout).into_owned();
     assert!(
-        text.contains("- The logic names no outside crate."),
+        text.contains("- The logic names no outside crate but serde_json and serde."),
         "{text}"
     );
     assert!(text.contains("`rattleify scan` checks it: R701"), "{text}");

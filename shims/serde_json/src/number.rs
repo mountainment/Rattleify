@@ -185,7 +185,8 @@ const PLUS_BEFORE_EXPONENT: bool = true;
 pub(crate) fn float_text(value: f64) -> String {
     // The standard `{}` gives those fewest digits, but never an exponent.
     // So take its digits, and lay them out again.
-    let decimal = Decimal::of(&format!("{}", value));
+    let mut decimal = Decimal::of(&format!("{}", value));
+    settle_tie(&mut decimal, value);
     let mut out = String::new();
     if decimal.negative {
         out.push('-');
@@ -257,6 +258,93 @@ fn push_zeros(out: &mut String, count: i64) {
         out.push('0');
         written += 1;
     }
+}
+
+/// Copied from the real crate: of two shortest texts that are equally near a
+/// float, it writes the one whose last digit is even. The standard `{}` writes the
+/// higher one, so 4.25, where only one digit after the point can be told apart, is
+/// 4.3 there and 4.2 in the real crate. This swaps in the even one.
+fn settle_tie(decimal: &mut Decimal, value: f64) {
+    let count = decimal.digits.len();
+    if count == 0 || count > 17 {
+        return;
+    }
+    // The digits as an integer, which is below 10^17.
+    let mut whole: u64 = 0;
+    for digit in &decimal.digits {
+        whole = whole * 10 + (*digit - b'0') as u64;
+    }
+    if whole & 1 == 0 {
+        return;
+    }
+    let size = if decimal.negative { -value } else { value };
+    // The power of ten of the last digit, and of half a step of that digit.
+    let last_power = decimal.exponent.saturating_sub(count as i64 - 1);
+    let half_power = last_power.saturating_sub(1);
+    // The float is tied if it is exactly half a step below or above its digits.
+    let other = if is_exactly(size, whole * 10 - 5, half_power) {
+        whole - 1
+    } else if is_exactly(size, whole * 10 + 5, half_power) {
+        whole + 1
+    } else {
+        return;
+    };
+    if other == 0 {
+        return;
+    }
+    // The even one is taken only if it reads back as the same float.
+    let text = format!("{}e{}", other, last_power);
+    let reads_back = match text.parse::<f64>() {
+        Ok(back) => back == size,
+        Err(_) => false,
+    };
+    if reads_back {
+        let negative = decimal.negative;
+        *decimal = Decimal::of(&text);
+        decimal.negative = negative;
+    }
+}
+
+/// Whether a positive float is exactly `odd` times ten to the `power`, for an odd
+/// integer. No rounding is involved: both sides are taken apart into an odd integer
+/// and a power of two.
+fn is_exactly(size: f64, odd: u64, power: i64) -> bool {
+    let bits = size.to_bits();
+    let field = (bits >> 52) & 0x7FF;
+    let fraction = bits & 0x000F_FFFF_FFFF_FFFF;
+    let mut mantissa = fraction;
+    let mut binary: i64 = -1074;
+    if field != 0 {
+        mantissa = fraction | (1 << 52);
+        binary = field as i64 - 1075;
+    }
+    if mantissa == 0 {
+        return false;
+    }
+    while mantissa & 1 == 0 {
+        mantissa /= 2;
+        binary += 1;
+    }
+    // Ten to the `power` is five to it times two to it, and a power of five is odd.
+    // So the powers of two have to agree, and then the odd parts.
+    if binary != power {
+        return false;
+    }
+    let mut small = if power < 0 { mantissa } else { odd };
+    let large = if power < 0 { odd } else { mantissa };
+    let mut fives = if power < 0 {
+        0i64.saturating_sub(power)
+    } else {
+        power
+    };
+    while fives > 0 {
+        small = match small.checked_mul(5) {
+            Some(product) => product,
+            None => return false,
+        };
+        fives -= 1;
+    }
+    small == large
 }
 
 /// A decimal number as its digits and the power of ten of the first one:

@@ -493,7 +493,11 @@ fn hostile_numbers_dont_overflow() {
     assert!(same(&format!("1e-{}", "9".repeat(5_000))));
     assert!(same(&format!("0e{}", "9".repeat(5_000))));
     assert!(same(&format!("-0.000e+{}", "9".repeat(5_000))));
-    assert!(same(&format!("0.{}e{}", "0".repeat(3_000), "9".repeat(3_000))));
+    assert!(same(&format!(
+        "0.{}e{}",
+        "0".repeat(3_000),
+        "9".repeat(3_000)
+    )));
     assert!(!same(&format!("1e+{}x", "9".repeat(100))));
 }
 
@@ -594,7 +598,11 @@ fn random_number(random: &mut Random, out: &mut String) {
                     _ => random.below(250),
                 };
                 // Stay below the largest float, whatever the digits are.
-                let size = if out.ends_with('-') { size } else { size.min(250) };
+                let size = if out.ends_with('-') {
+                    size
+                } else {
+                    size.min(250)
+                };
                 out.push_str(&size.to_string());
             }
         }
@@ -609,9 +617,9 @@ fn random_string(random: &mut Random, out: &mut String) {
     } else {
         for _ in 0..random.below(10) {
             match random.below(12) {
-                0 => out.push_str(random.pick(&[
-                    "\\\"", "\\\\", "\\/", "\\b", "\\f", "\\n", "\\r", "\\t",
-                ])),
+                0 => out.push_str(
+                    random.pick(&["\\\"", "\\\\", "\\/", "\\b", "\\f", "\\n", "\\r", "\\t"]),
+                ),
                 1 => {
                     // Any escape that is not half of a pair.
                     let mut code = random.below(0x1_0000);
@@ -630,7 +638,15 @@ fn random_string(random: &mut Random, out: &mut String) {
                     out.push_str(&format!("\\u{high:04x}\\u{low:04X}"));
                 }
                 3 => out.push_str(random.pick(&[
-                    "é", "ß", "中", "😀", "\u{7f}", "\u{80}", "\u{2028}", "\u{ffff}", "\u{10ffff}",
+                    "é",
+                    "ß",
+                    "中",
+                    "😀",
+                    "\u{7f}",
+                    "\u{80}",
+                    "\u{2028}",
+                    "\u{ffff}",
+                    "\u{10ffff}",
                 ])),
                 4 => out.push_str(random.pick(&["\\u0000", "\\u001f", "\\u0008", "\\u007F"])),
                 5 => out.push(' '),
@@ -715,9 +731,9 @@ fn random_documents_round_trip_the_same() {
 /// Changes a text in one place: drops, adds, replaces, swaps, repeats or cuts.
 fn mutate(random: &mut Random, text: &str) -> String {
     const PIECES: &[&str] = &[
-        "[", "]", "{", "}", "\"", ",", ":", "\\", " ", "\n", "0", "1", "9", ".", "e", "E", "+", "-",
-        "u", "t", "n", "f", "a", "l", "s", "r", "\u{1}", "\t", "é", "\\u", "\\ud800", "\\udc00",
-        "null", "true", "00", "1e999", "/", "'", "\u{0}", "d", "D", "x",
+        "[", "]", "{", "}", "\"", ",", ":", "\\", " ", "\n", "0", "1", "9", ".", "e", "E", "+",
+        "-", "u", "t", "n", "f", "a", "l", "s", "r", "\u{1}", "\t", "é", "\\u", "\\ud800",
+        "\\udc00", "null", "true", "00", "1e999", "/", "'", "\u{0}", "d", "D", "x",
     ];
     let mut chars: Vec<char> = text.chars().collect();
     let at = random.below(chars.len() + 1);

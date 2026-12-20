@@ -167,20 +167,21 @@ impl Map<String, Value> {
     }
 
     /// Removes a key, and moves the last entry into its place.
-    #[cfg(feature = "preserve_order")]
+    ///
+    /// The real crate has this and the three methods below only with
+    /// `preserve_order`. Here they are always there, and without that feature they
+    /// remove the key and leave the rest sorted.
     pub fn swap_remove(&mut self, key: &str) -> Option<Value> {
         self.remove(key)
     }
 
     /// Removes a key, moves the last entry into its place, and gives back the
     /// removed entry.
-    #[cfg(feature = "preserve_order")]
     pub fn swap_remove_entry(&mut self, key: &str) -> Option<(String, Value)> {
         self.remove_entry(key)
     }
 
     /// Removes a key, and keeps the other entries in their order.
-    #[cfg(feature = "preserve_order")]
     pub fn shift_remove(&mut self, key: &str) -> Option<Value> {
         match self.shift_remove_entry(key) {
             Some(entry) => Some(entry.1),
@@ -190,7 +191,6 @@ impl Map<String, Value> {
 
     /// Removes a key, keeps the other entries in their order, and gives back the
     /// removed entry.
-    #[cfg(feature = "preserve_order")]
     pub fn shift_remove_entry(&mut self, key: &str) -> Option<(String, Value)> {
         match search(&self.entries, key) {
             Ok(index) => Some(self.entries.remove(index)),
@@ -534,14 +534,12 @@ impl<'a> OccupiedEntry<'a> {
     }
 
     /// Removes the entry, and moves the last entry into its place.
-    #[cfg(feature = "preserve_order")]
     pub fn swap_remove(self) -> Value {
         let map = self.map;
-        map.entries.swap_remove(self.index).1
+        take_entry(&mut map.entries, self.index).1
     }
 
     /// Removes the entry, and keeps the others in their order.
-    #[cfg(feature = "preserve_order")]
     pub fn shift_remove(self) -> Value {
         let map = self.map;
         map.entries.remove(self.index).1
