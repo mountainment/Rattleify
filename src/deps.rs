@@ -4,6 +4,10 @@
 //! and walks it from the scanned crates. It follows what a build needs: not the
 //! dependencies of tests, and not those of build scripts, which Rattle never runs. It
 //! stops at a procedural macro, since Rattle can't build one and so needs nothing below it.
+//!
+//! Of a port, Rattle builds the logic alone. So the walk starts from the outside crates that
+//! the logic names, and leaves out the ones that only the bindings use, which stay with
+//! Cargo, and the ones that a stand-in replaces.
 
 use crate::manifest;
 use serde::Deserialize;
@@ -50,6 +54,9 @@ struct Node {
 
 #[derive(Deserialize)]
 struct Link {
+    /// The name that the code calls the dependency by.
+    #[serde(default)]
+    name: String,
     pkg: String,
     dep_kinds: Vec<LinkKind>,
 }
@@ -74,8 +81,54 @@ pub struct Resolved {
     pub proc_macro: bool,
 }
 
-/// The crates that the packages in `roots` need, nearest first. `path` is what was scanned.
-pub fn resolve(path: &Path, roots: &[PathBuf]) -> Result<Vec<Resolved>, String> {
+/// A scanned crate that the walk starts from.
+#[derive(Debug, Default)]
+pub struct Root {
+    /// The folder of its `Cargo.toml`.
+    pub dir: PathBuf,
+    /// Set for a port, which is followed from its logic alone.
+    pub port: Option<Logic>,
+}
+
+/// What the logic of a port needs from outside.
+#[derive(Debug, Default)]
+pub struct Logic {
+    /// The port's name, as its report has it.
+    pub name: String,
+    /// The outside crates that the logic names, as the code calls them.
+    pub names: Vec<String>,
+    /// The ones of those that a stand-in replaces. The real crate isn't built.
+    pub stand_ins: Vec<String>,
+}
+
+/// Why the walk left out a crate that a port depends on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    /// The logic doesn't name it, so only the bindings can need it.
+    BindingsOnly,
+    StandIn,
+}
+
+/// A crate that a port depends on and that Rattle's build of it doesn't need.
+#[derive(Debug, PartialEq, Eq)]
+pub struct LeftOut {
+    /// The package's name, as Cargo has it.
+    pub name: String,
+    /// The port's name.
+    pub port: String,
+    pub why: Why,
+}
+
+/// What a walk came to.
+#[derive(Debug, Default)]
+pub struct Found {
+    /// The crates that the scanned ones need, nearest first.
+    pub crates: Vec<Resolved>,
+    pub left_out: Vec<LeftOut>,
+}
+
+/// The crates that the packages in `roots` need. `path` is what was scanned.
+pub fn resolve(path: &Path, roots: &[Root]) -> Result<Found, String> {
     let dir = if path.is_file() {
         path.parent().unwrap_or(Path::new("."))
     } else {
@@ -119,7 +172,7 @@ fn same(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-fn walk(metadata: &Metadata, roots: &[PathBuf]) -> Vec<Resolved> {
+fn walk(metadata: &Metadata, roots: &[Root]) -> Found {
     let packages: HashMap<&str, &Package> = metadata
         .packages
         .iter()
@@ -139,23 +192,55 @@ fn walk(metadata: &Metadata, roots: &[PathBuf]) -> Vec<Resolved> {
             .to_path_buf()
     };
 
-    let roots: HashSet<PathBuf> = roots.iter().map(|root| same(root)).collect();
-    let mut queue: VecDeque<(&str, Vec<String>)> = metadata
+    let roots: HashMap<PathBuf, &Root> = roots.iter().map(|root| (same(&root.dir), root)).collect();
+    // A scanned crate comes with what is known about it. The crates below have `None`.
+    let mut queue: VecDeque<(&str, Vec<String>, Option<&Logic>)> = metadata
         .packages
         .iter()
-        .filter(|package| roots.contains(&same(&folder(package))))
-        .map(|package| (package.id.as_str(), vec![package.name.clone()]))
+        .filter_map(|package| {
+            let root = roots.get(&same(&folder(package)))?;
+            Some((
+                package.id.as_str(),
+                vec![package.name.clone()],
+                root.port.as_ref(),
+            ))
+        })
         .collect();
-    let mut seen: HashSet<&str> = queue.iter().map(|(id, _)| *id).collect();
+    let mut seen: HashSet<&str> = queue.iter().map(|(id, _, _)| *id).collect();
     let mut found = Vec::new();
-    while let Some((id, chain)) = queue.pop_front() {
+    let mut left_out: Vec<(&str, LeftOut)> = Vec::new();
+    while let Some((id, chain, logic)) = queue.pop_front() {
         let Some(node) = nodes.get(id) else { continue };
         for link in &node.deps {
             let normal = link.dep_kinds.iter().any(|kind| kind.kind.is_none());
             let Some(package) = packages.get(link.pkg.as_str()) else {
                 continue;
             };
-            if !normal || !seen.insert(package.id.as_str()) {
+            if !normal {
+                continue;
+            }
+            if let Some(logic) = logic {
+                let called = link.name.replace('-', "_");
+                let why = if !logic.names.contains(&called) {
+                    Some(Why::BindingsOnly)
+                } else if logic.stand_ins.contains(&called) {
+                    Some(Why::StandIn)
+                } else {
+                    None
+                };
+                if let Some(why) = why {
+                    left_out.push((
+                        package.id.as_str(),
+                        LeftOut {
+                            name: package.name.clone(),
+                            port: logic.name.clone(),
+                            why,
+                        },
+                    ));
+                    continue;
+                }
+            }
+            if !seen.insert(package.id.as_str()) {
                 continue;
             }
             let proc_macro = package
@@ -177,11 +262,16 @@ fn walk(metadata: &Metadata, roots: &[PathBuf]) -> Vec<Resolved> {
             if !proc_macro {
                 let mut below = chain.clone();
                 below.push(package.name.clone());
-                queue.push_back((package.id.as_str(), below));
+                queue.push_back((package.id.as_str(), below, None));
             }
         }
     }
-    found
+    // One that a followed crate needs is built after all, and so is in the list.
+    left_out.retain(|(id, _)| !seen.contains(id));
+    Found {
+        crates: found,
+        left_out: left_out.into_iter().map(|(_, one)| one).collect(),
+    }
 }
 
 #[cfg(test)]
@@ -219,7 +309,7 @@ mod tests {
                     } else {
                         format!("\"{kind}\"")
                     };
-                    format!(r#"{{"pkg":"{pkg}","dep_kinds":[{{"kind":{kind}}}]}}"#)
+                    format!(r#"{{"name":"{pkg}","pkg":"{pkg}","dep_kinds":[{{"kind":{kind}}}]}}"#)
                 })
                 .collect();
             nodes.push(format!(r#"{{"id":"{name}","deps":[{}]}}"#, deps.join(",")));
@@ -230,6 +320,13 @@ mod tests {
             nodes.join(",")
         );
         serde_json::from_str(&text).unwrap()
+    }
+
+    fn whole(name: &str) -> Root {
+        Root {
+            dir: PathBuf::from(format!("/x/{name}")),
+            port: None,
+        }
     }
 
     #[test]
@@ -244,7 +341,9 @@ mod tests {
             "*derive: normal under_the_macro",
             "under_the_macro:",
         ]);
-        let found = walk(&metadata, &[PathBuf::from("/x/app")]);
+        let found = walk(&metadata, &[whole("app")]);
+        assert!(found.left_out.is_empty());
+        let found = found.crates;
         let names: Vec<&str> = found.iter().map(|one| one.name.as_str()).collect();
         assert_eq!(names, ["mid", "derive", "leaf"]);
         assert_eq!(found[0].needed_by, ["app"]);
@@ -263,9 +362,57 @@ mod tests {
             "right: normal shared",
             "shared: normal app",
         ]);
-        let roots = [PathBuf::from("/x/app"), PathBuf::from("/x/other")];
-        let found = walk(&metadata, &roots);
+        let roots = [whole("app"), whole("other")];
+        let found = walk(&metadata, &roots).crates;
         let names: Vec<&str> = found.iter().map(|one| one.name.as_str()).collect();
         assert_eq!(names, ["left", "right", "shared"]);
+    }
+
+    #[test]
+    fn a_port_is_followed_from_its_logic_alone() {
+        let metadata = graph(&[
+            "app: normal napi, normal napi-derive, normal serde_json, normal units, normal both",
+            "napi: normal sys",
+            "sys:",
+            "*napi-derive: normal syn",
+            "syn:",
+            "serde_json: normal itoa",
+            "itoa:",
+            "units: normal both, normal base",
+            "base:",
+            "both:",
+        ]);
+        let port = Root {
+            dir: PathBuf::from("/x/app"),
+            port: Some(Logic {
+                name: "app".to_string(),
+                names: vec!["serde_json".to_string(), "units".to_string()],
+                stand_ins: vec!["serde_json".to_string()],
+            }),
+        };
+        let found = walk(&metadata, &[port]);
+        // Nothing of the bindings' crates, and nothing below the stand-in.
+        let names: Vec<&str> = found.crates.iter().map(|one| one.name.as_str()).collect();
+        assert_eq!(names, ["units", "both", "base"]);
+        assert_eq!(found.crates[1].needed_by, ["app", "units"]);
+        // `both` is in neither list of the logic's, but `units` needs it, so it is built.
+        let left = |name: &str, why| LeftOut {
+            name: name.to_string(),
+            port: "app".to_string(),
+            why,
+        };
+        assert_eq!(
+            found.left_out,
+            [
+                left("napi", Why::BindingsOnly),
+                left("napi-derive", Why::BindingsOnly),
+                left("serde_json", Why::StandIn),
+            ]
+        );
+
+        // As a whole crate, all of it is followed.
+        let found = walk(&metadata, &[whole("app")]);
+        assert_eq!(found.crates.len(), 8);
+        assert!(found.left_out.is_empty());
     }
 }

@@ -294,6 +294,21 @@ pub struct DependencyTree {
     pub no_known_blockers: usize,
     /// Blocked ones first, then by name.
     pub crates: Vec<DependencyReport>,
+    /// What a port depends on and Rattle's build of it doesn't need. Those aren't scanned.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<LeftOut>,
+}
+
+/// A crate that a port depends on and that `scan --deps` didn't follow.
+#[derive(Debug, Serialize)]
+pub struct LeftOut {
+    /// The package's name, as Cargo has it.
+    pub name: String,
+    /// The port that depends on it.
+    pub port: String,
+    /// `bindings-only` if the logic doesn't name it, so that only the bindings can need it,
+    /// which Cargo builds. `stand-in` if `rattleify init` writes one in its place.
+    pub why: &'static str,
 }
 
 #[derive(Debug, Serialize)]

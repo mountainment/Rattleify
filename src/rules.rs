@@ -523,7 +523,7 @@ pub const RULES: &[Rule] = &[
         severity: Severity::Setup,
         title: "Port logic names an outside crate",
         why: "Rattle has no package manager, so a crate that the logic names has to be built by Rattle too, from source, by a rule that you write. Logic that names none is built as it is.",
-        fix: "Write that part of the logic with `std` alone, or give the crate a Rattle rule and add its label to `deps`. `rattleify scan <its folder>` says whether Rattle can build the crate; `scan --deps` finds the folder.",
+        fix: "Write that part of the logic with `std` alone, or give the crate a Rattle rule and add its label to `deps`. `rattleify scan --deps` on the port reads that crate and the ones below it, and says which of them Rattle couldn't build.",
         doc: A_CRATE,
     },
     Rule {

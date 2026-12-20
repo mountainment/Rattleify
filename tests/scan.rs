@@ -413,6 +413,64 @@ fn a_port_can_be_judged_as_one_crate() {
 }
 
 #[test]
+fn deps_follows_a_port_from_its_logic() {
+    let output = run(&["scan", "port-tree", "--deps", "--json"]);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+        panic!(
+            "no JSON ({error}): {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+    });
+    let one = &report["crates"][0];
+    assert_eq!(one["port"]["outside_crates"][0]["name"], "scale");
+    assert_eq!(one["port"]["bindings"], "blocked");
+
+    // `scale`, which the logic names, and `base` below it. Not `glue` and `glue-derive`,
+    // which Rattle couldn't build: only the bindings use them, and Cargo builds those.
+    let tree = &report["dependency_tree"];
+    let names: Vec<&str> = tree["crates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|one| one["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["base", "scale"]);
+    assert_eq!(tree["blocked"], 0);
+    assert_eq!(
+        tree["crates"][0]["needed_by"],
+        serde_json::json!(["units-rs", "scale"])
+    );
+    assert_eq!(
+        tree["left_out"],
+        serde_json::json!([
+            {"name": "glue", "port": "units_rs", "why": "bindings-only"},
+            {"name": "glue-derive", "port": "units_rs", "why": "bindings-only"},
+        ])
+    );
+    // So nothing that the bindings need makes the exit code 1.
+    assert_eq!(output.status.code(), Some(0));
+
+    let text = run(&["scan", "port-tree", "--deps"]);
+    let text = String::from_utf8_lossy(&text.stdout).into_owned();
+    assert!(
+        text.contains(
+            "  units_rs is a port, so only the crates that its logic names are followed.\n    Only its bindings use: glue, glue-derive\n"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("glue 0.3.0"), "{text}");
+
+    // Judged as one crate, it needs all four, and two of them are blocked.
+    let whole = run(&["scan", "port-tree", "--deps", "--whole", "--json"]);
+    let report: Value = serde_json::from_slice(&whole.stdout).unwrap();
+    let tree = &report["dependency_tree"];
+    assert_eq!(tree["crates"].as_array().unwrap().len(), 4);
+    assert_eq!(tree["blocked"], 2);
+    assert!(tree.get("left_out").is_none());
+    assert_eq!(whole.status.code(), Some(1));
+}
+
+#[test]
 fn the_text_shows_a_ports_two_halves() {
     let output = run(&["scan", "port-js"]);
     let text = String::from_utf8_lossy(&output.stdout);

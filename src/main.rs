@@ -22,7 +22,7 @@ mod standin;
 use bazel::Choices;
 use clap::{Parser, Subcommand};
 use model::{
-    Blocker, CrateReport, DependencyReport, DependencyTree, Finding, OutsideCrate, Part,
+    Blocker, CrateReport, DependencyReport, DependencyTree, Finding, LeftOut, OutsideCrate, Part,
     PortReport, Recording, Report, Verdict,
 };
 use std::path::{Path, PathBuf};
@@ -276,7 +276,28 @@ fn scan(path: &Path, with_dependencies: bool, whole: bool) -> Result<Report, Str
         crates.push(scan_package(dir, &choices)?.report);
     }
     let dependency_tree = if with_dependencies {
-        Some(dependency_tree(path, &dirs, &choices)?)
+        let roots: Vec<deps::Root> = dirs
+            .iter()
+            .zip(&crates)
+            .map(|(dir, report)| deps::Root {
+                dir: dir.clone(),
+                port: report.port.as_ref().map(|port| deps::Logic {
+                    name: report.name.clone(),
+                    names: port
+                        .outside_crates
+                        .iter()
+                        .map(|one| one.name.clone())
+                        .collect(),
+                    stand_ins: port
+                        .outside_crates
+                        .iter()
+                        .filter(|one| one.stand_in)
+                        .map(|one| one.name.clone())
+                        .collect(),
+                }),
+            })
+            .collect();
+        Some(dependency_tree(path, &roots, &choices)?)
     } else {
         None
     };
@@ -288,14 +309,15 @@ fn scan(path: &Path, with_dependencies: bool, whole: bool) -> Result<Report, Str
     })
 }
 
-/// Scans each crate that the packages in `dirs` depend on.
+/// Scans each crate that the scanned ones in `roots` need.
 fn dependency_tree(
     path: &Path,
-    dirs: &[PathBuf],
+    roots: &[deps::Root],
     choices: &Choices,
 ) -> Result<DependencyTree, String> {
     let mut crates = Vec::new();
-    for found in deps::resolve(path, dirs)? {
+    let resolved = deps::resolve(path, roots)?;
+    for found in resolved.crates {
         let report = scan_package(&found.dir, choices)
             .map_err(|error| format!("the dependency `{}`: {error}", found.name))?
             .report;
@@ -339,6 +361,18 @@ fn dependency_tree(
         needs_work: count(Verdict::NeedsWork),
         no_known_blockers: count(Verdict::NoKnownBlockers),
         crates,
+        left_out: resolved
+            .left_out
+            .into_iter()
+            .map(|one| LeftOut {
+                name: one.name,
+                port: one.port,
+                why: match one.why {
+                    deps::Why::BindingsOnly => "bindings-only",
+                    deps::Why::StandIn => "stand-in",
+                },
+            })
+            .collect(),
     })
 }
 

@@ -318,6 +318,7 @@ fn dependency_tree(out: &mut String, tree: &DependencyTree, all: bool) {
             out,
             "Dependencies: none that a build for x86-64 Linux needs"
         );
+        left_out(out, tree);
         return;
     }
     let _ = writeln!(
@@ -333,6 +334,7 @@ fn dependency_tree(out: &mut String, tree: &DependencyTree, all: bool) {
     for (verdict, number) in verdicts {
         let _ = writeln!(out, "  {:17}  {number}", verdict.label());
     }
+    left_out(out, tree);
 
     let title = |one: &DependencyReport| format!("{} {}", one.name, one.version);
     for one in tree
@@ -388,6 +390,41 @@ fn dependency_tree(out: &mut String, tree: &DependencyTree, all: bool) {
         "  ",
         "A blocked dependency stops the crates that need it, unless you replace it or turn off what brings it in. `rattleify scan <folder>` gives one crate's full report, and `--all` or `--json` lists each folder.",
     );
+}
+
+/// What each port depends on that Rattle's build of its logic doesn't need.
+fn left_out(out: &mut String, tree: &DependencyTree) {
+    let mut ports: Vec<&str> = Vec::new();
+    for one in &tree.left_out {
+        if !ports.contains(&one.port.as_str()) {
+            ports.push(&one.port);
+        }
+    }
+    for port in ports {
+        let _ = writeln!(
+            out,
+            "\n  {port} is a port, so only the crates that its logic names are followed."
+        );
+        for (why, label) in [
+            ("bindings-only", "Only its bindings use"),
+            ("stand-in", "A stand-in replaces"),
+        ] {
+            let names: Vec<&str> = tree
+                .left_out
+                .iter()
+                .filter(|one| one.port == port && one.why == why)
+                .map(|one| one.name.as_str())
+                .collect();
+            if !names.is_empty() {
+                wrapped(
+                    out,
+                    "    ",
+                    "      ",
+                    &format!("{label}: {}", names.join(", ")),
+                );
+            }
+        }
+    }
 }
 
 pub fn verdict_line(one: &CrateReport) -> String {
