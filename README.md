@@ -23,7 +23,7 @@ The files that `init` writes follow Rattle's documentation and its own example o
 - runs the sample port of C as a whole, joined under a C program
 - builds the logic of 34 of the 49 example ports in Rust Anything's own repository, with proofs, and runs their replays ([what came of it](#what-rattle-made-of-real-ports))
 
-**No crate of any size has been built**: the largest is a few hundred lines. None of this makes a port correct beyond the cases in its recording. For any other crate the first build is the check.
+**No large crate has been built**: the largest logic has about 1,600 lines. None of this makes a port correct beyond the cases in its recording. For any other crate the first build is the check.
 
 Rattle itself is a research preview that Anthropic doesn't maintain. Don't use it, or a port made with this tool, in production.
 
@@ -319,7 +319,7 @@ More than half of Rust Anything's example ports pass JSON values around in their
 
 The port's source isn't changed. Cargo builds it against the real crates, and Rattle against these.
 
-- **They are not the real crates.** What a stand-in lacks doesn't compile: there are no derives, no `Serializer` and no types of your own in JSON. Where it is there, it is tested against the real crate, and can still differ where those tests don't look. Each has a `README.md` that says what it covers.
+- **They are not the real crates.** What a stand-in lacks doesn't compile: there are no derives, no `Serializer`, and a type of your own goes through JSON only if you implement the stand-in's trait for it by hand. What is there is compared with `serde_json` 1.0.157 by the tests in `tests/shim`: the texts it accepts and refuses with their error messages, the text it writes, floats included, and `Value`, `Map` and `json!`. It can still differ where those tests don't look, and its `README.md` lists the differences that are known, such as how an `f32` is printed.
 - **The replay is the check.** It builds JSON arguments and results with the stand-in and compares them with what the original program gave.
 - **Features follow the port's `Cargo.toml`.** If it asks the real `serde_json` for `preserve_order`, the stand-in's rule gets that feature, and objects keep their keys in the order in which they were added. Other features change nothing in it.
 - **Proofs follow the port.** A proved crate can't depend on one that isn't, so the stand-ins are built with proofs unless you pass `--unproved`.
@@ -368,7 +368,7 @@ Rust Anything's own repository has 49 example ports, from TypeScript, C, Go, Rub
 Of the 34 that build:
 
 - **15 use the stand-ins** for `serde_json` or `serde`, which Rattle builds with proofs as well.
-- **24 have a recording that `init` turned into tests.** In 23 of them every test passes under the proved build and under rustc alike, over 31,708 recorded cases. In the last, the port's own test of how a float is printed fails against the stand-in under both; its 853 replayed cases pass.
+- **24 have a recording that `init` turned into tests.** In all of them every test passes under the proved build, and under rustc alike: 32,556 recorded cases.
 - **10 have nothing to replay.** Nine ports of ffmpeg functions come without recorded cases, and one port of Python takes a type of its own in every function.
 
 What that does and doesn't show:
@@ -376,7 +376,7 @@ What that does and doesn't show:
 - **The proofs are of memory safety.** No contract about what a function computes was written or proved.
 - **The replay is as wide as the recording.** It has the cases that could be written as literals, up to 1,000 for each function.
 - **Only the logic ran under Rattle.** The bindings of these ports were never built by it, so none of them ran as a whole.
-- **These are small crates,** of a few hundred lines each. The first build with proofs in a fresh checkout takes about ten minutes on GitHub's machines, mostly for the standard library, and each one after it takes seconds.
+- **These are small crates.** The logic of the largest has about 1,600 lines. The first build with proofs in a fresh checkout takes 8 to 13 minutes on GitHub's machines, mostly for the standard library, and each one after it takes seconds.
 
 ## What rattleify can't see
 
@@ -403,22 +403,24 @@ It reads syntax. It knows no types and runs no compiler, so **passing a scan doe
 2. `rattleify init`: write the Bazel files (done)
 3. Ports made with Rust Anything: judge and set up the logic, replay the recording under Rattle, join a port of C under a C program (done)
 4. Stand-ins for `serde_json` and `serde`, for the ports whose logic passes JSON values around (done)
-5. `rattleify build`: build without proofs, then with them, and report which modules are proved safe
-6. `rattleify diff`: for a crate with no recording, run the rustc build and the Rattle build on the same inputs and compare, since overflow and panics behave differently
-7. `rattleify prove`: help an agent move chosen functions to plain Rattle and prove contracts for them
+5. A way through for the other outside crates that ports name, such as `regex`, `indexmap` and `rayon`, and for a port that depends on another port
+6. `rattleify build`: build without proofs, then with them, and report which modules are proved safe
+7. `rattleify diff`: for a crate with no recording, run the rustc build and the Rattle build on the same inputs and compare, since overflow and panics behave differently
+8. `rattleify prove`: help an agent move chosen functions to plain Rattle and prove contracts for them
 
-Steps 5 to 7 need Rattle itself, which runs only on x86-64 Linux.
+Steps 6 to 8 need Rattle itself, which runs only on x86-64 Linux.
 
 ## Development
 
 ```sh
 cargo test       # unit tests, and the built binary on the crates in tests/fixtures
 cargo clippy --all-targets -- -D warnings
+cargo test --manifest-path tests/shim/Cargo.toml    # the serde_json stand-in against the real crate
 ```
 
-To add a scan rule, give it an entry in `src/rules.rs` that cites Rattle's docs, report it from `src/source.rs`, `src/manifest.rs` or `src/build_script.rs`, and add a case to the tests. The Bazel rules that `scan` shows and `init` writes both come from `src/bazel.rs`. A port is told from another crate and split in `src/port.rs`, and its recording becomes tests in `src/replay.rs`.
+To add a scan rule, give it an entry in `src/rules.rs` that cites Rattle's docs, report it from `src/source.rs`, `src/manifest.rs` or `src/build_script.rs`, and add a case to the tests. The Bazel rules that `scan` shows and `init` writes both come from `src/bazel.rs`. A port is told from another crate and split in `src/port.rs`, and its recording becomes tests in `src/replay.rs`. The stand-ins are in `shims/`, and `src/standin.rs` lists their files for `init`.
 
-GitHub runs the tests on Linux and Windows for every push, with the newest stable Rust and with the oldest that `Cargo.toml` allows. The workflows are in `.github/workflows`.
+GitHub runs the tests on Linux and Windows for every push, with the newest stable Rust and with the oldest that `Cargo.toml` allows, and compares the stand-in with the real `serde_json`. The workflows are in `.github/workflows`.
 
 ## License
 
