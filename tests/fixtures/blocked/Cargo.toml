@@ -1,0 +1,21 @@
+[package]
+name = "blocked-crate"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = ["fast"]
+fast = []
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+libc = "0.2"
+itoa = "1"
+tracing = { version = "0.1", default-features = false }
+helper = { path = "../clean", package = "clean" }
+
+[target.'cfg(windows)'.dependencies]
+winapi = "0.3"
+
+[dev-dependencies]
+rstest = "0.23"

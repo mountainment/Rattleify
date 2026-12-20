@@ -1,0 +1,22 @@
+[package]
+name = "third-crate"
+version = "1.2.3-beta.1"
+edition = "2024"
+description = "The \"third\" one"
+
+[[bin]]
+name = "third"
+path = "app/main.rs"
+
+[features]
+default = ["std"]
+std = ["extra"]
+extra = []
+both = ["dep:renamed"]
+
+[dependencies]
+first = { path = "../first" }
+renamed = { path = "../second", package = "second", optional = true }
+
+[dev-dependencies]
+second = { path = "../second" }

@@ -1,0 +1,525 @@
+//! The rule catalog.
+//!
+//! Every rule states one documented fact about Rattle and cites the file in
+//! anthropics/rattle that it was read from. Rules are checked from syntax
+//! alone, so they can't see types: see the README for what that leaves out.
+
+use serde::Serialize;
+
+/// The commit of anthropics/rattle whose docs these rules were read from.
+pub const RATTLE_COMMIT: &str = "3237c1496bb7566637d2bacf51c67d8c984d4e56";
+pub const RATTLE_COMMIT_DATE: &str = "2026-12-17";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    /// Rattle refuses this, or its library has no such item.
+    Blocker,
+    /// It builds, but runs differently than under rustc.
+    Behavior,
+    /// It builds unproved; a verdict needs extra proof work or isn't available.
+    Proof,
+    /// It needs a setting in the Bazel rule, or a change of layout.
+    Setup,
+    /// Syntax alone can't decide it.
+    Review,
+    Info,
+}
+
+impl Severity {
+    pub const ALL: [Severity; 6] = [
+        Severity::Blocker,
+        Severity::Behavior,
+        Severity::Proof,
+        Severity::Setup,
+        Severity::Review,
+        Severity::Info,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Severity::Blocker => "blocker",
+            Severity::Behavior => "behavior",
+            Severity::Proof => "proof",
+            Severity::Setup => "setup",
+            Severity::Review => "review",
+            Severity::Info => "info",
+        }
+    }
+
+    pub fn heading(self) -> &'static str {
+        match self {
+            Severity::Blocker => "Blockers (Rattle refuses these)",
+            Severity::Behavior => "Behavior changes (builds, but runs differently)",
+            Severity::Proof => "Proof work (builds, but a verdict needs more)",
+            Severity::Setup => "Setup (settings for the Bazel rule)",
+            Severity::Review => "Review by hand",
+            Severity::Info => "Notes",
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Rule {
+    pub id: &'static str,
+    pub severity: Severity,
+    pub title: &'static str,
+    pub why: &'static str,
+    pub fix: &'static str,
+    /// Path below the root of anthropics/rattle, with an anchor.
+    pub doc: &'static str,
+}
+
+impl Rule {
+    pub fn doc_url(&self) -> String {
+        format!(
+            "https://github.com/anthropics/rattle/blob/{RATTLE_COMMIT}/{}",
+            self.doc
+        )
+    }
+}
+
+const MISSING: &str = "rattle/docs/REFERENCE.md#what-is-missing";
+const OTHER_RULES: &str = "rattle/docs/REFERENCE.md#other-rules";
+const A_CRATE: &str = "rattle/docs/REFERENCE.md#a-crate";
+const DIALECT: &str = "rattle/tests/dialect/README.md";
+const FFI: &str = "rattle/compiler/backend/abi/ffi/README.md";
+const STD: &str = "rattle/library/std/README.md";
+
+pub const RULES: &[Rule] = &[
+    // ---- The package -------------------------------------------------
+    Rule {
+        id: "R001",
+        severity: Severity::Blocker,
+        title: "The crate is a procedural macro",
+        why: "Rattle has no procedural macros, so a `proc-macro = true` crate can't be built.",
+        fix: "Rewrite the macro with `macro_rules!`, or write out by hand what it generates.",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R002",
+        severity: Severity::Blocker,
+        title: "Build script",
+        why: "Rattle has no build scripts, so `build.rs` never runs.",
+        fix: "Do the script's work ahead of time and check the result in, or move it to a Bazel rule. Variables it sets for `env!` go in the rule's `crate_env`.",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R003",
+        severity: Severity::Blocker,
+        title: "Dependency needs a procedural macro",
+        why: "Rattle has no procedural macros, and this dependency is one or pulls one in.",
+        fix: "Drop the dependency, turn off the feature that brings the macro, or write out the generated code by hand.",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R004",
+        severity: Severity::Setup,
+        title: "Dependency that Cargo would download",
+        why: "Rattle has no package manager and builds with Bazel, so nothing fetches a dependency for you.",
+        fix: "Either copy its source into your repository as a Rattle crate and scan it too, or keep it in Rust and import what you call with an `extern \"Rust\"` block and `rust_deps`. The second way takes its contracts as axioms.",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R005",
+        severity: Severity::Proof,
+        title: "Dependency wraps foreign code",
+        why: "Rattle takes a foreign function's contract as an axiom, and no theorem covers an executable that calls one.",
+        fix: "Use Rattle's `std` or `os::linux` where they cover the need, or accept a program whose verdict lists axioms.",
+        doc: FFI,
+    },
+    Rule {
+        id: "R007",
+        severity: Severity::Setup,
+        title: "Crate name is taken by Rattle's library",
+        why: "A program that uses `std` can't have its own crates named `alloc`, `os`, `access`, `heap` or `global`.",
+        fix: "Rename the crate.",
+        doc: STD,
+    },
+    Rule {
+        id: "R008",
+        severity: Severity::Setup,
+        title: "Edition is older than 2024",
+        why: "A `.rs` file gets the rules of 2024 unless the Bazel rule names its edition. Without it some temporaries are dropped at another time, so a lock can be released earlier.",
+        fix: "Set `crate_edition` in the crate's rule. Even then, paths and closure captures follow 2024.",
+        doc: "rattle/tests/dialect/README.md#older-editions",
+    },
+    Rule {
+        id: "R009",
+        severity: Severity::Setup,
+        title: "Cargo features",
+        why: "`cfg(feature = ..)` reads the Bazel rule's `crate_features`, not Cargo's feature table.",
+        fix: "List the features you want in `crate_features`. A verdict covers only that choice.",
+        doc: "rattle/tests/dialect/README.md#conditions",
+    },
+    Rule {
+        id: "R010",
+        severity: Severity::Proof,
+        title: "Library is built for foreign callers",
+        why: "A program that foreign code calls into needs `proved = False`, so it gets no verdict.",
+        fix: "Keep the exported functions thin and put the logic in a crate of its own, which can still be proved by itself.",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R011",
+        severity: Severity::Setup,
+        title: "Crate root isn't `src/lib.rs` or `src/main.rs`",
+        why: "A Rattle rule looks for `src/lib` or `src/main`. Any other root has to be named.",
+        fix: "Give this target a rule of its own with `root = \"<file>\"`.",
+        doc: A_CRATE,
+    },
+    Rule {
+        id: "R012",
+        severity: Severity::Info,
+        title: "Tests, benches and examples outside `src/`",
+        why: "rattleify scans only the library and binaries. In Rattle a separate test crate needs a rule of its own, and nothing runs benches or doc tests.",
+        fix: "Move the tests you want kept into `#[test]` functions in the crate, or give each file a rule.",
+        doc: "rattle/tests/runner/README.md",
+    },
+    // ---- The language ------------------------------------------------
+    Rule {
+        id: "R101",
+        severity: Severity::Blocker,
+        title: "`static mut`",
+        why: "Rattle has no `static mut`.",
+        fix: "Use an atomic, a `Mutex`, or a `thread_local!` with a `Cell`.",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R102",
+        severity: Severity::Blocker,
+        title: "`union`",
+        why: "Rattle has no `union`.",
+        fix: "Use an enum, or convert between the types explicitly (`to_le_bytes`, `from_bits`).",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R103",
+        severity: Severity::Blocker,
+        title: "`#[repr(packed)]`",
+        why: "Rattle has no `repr(packed)`.",
+        fix: "Drop `packed`, and read or write the bytes explicitly where the layout matters.",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R104",
+        severity: Severity::Blocker,
+        title: "`repr(C)` or a 128-bit `repr` on an enum",
+        why: "Rattle has no `repr(C)`, `repr(u128)` or `repr(i128)` on an enum.",
+        fix: "Use a fixed integer `repr` such as `u8` or `u32`, or drop it.",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R105",
+        severity: Severity::Blocker,
+        title: "Inline assembly",
+        why: "Rattle has no `asm!`. Its own form is an `asm fn`, whose machine code is proved against a contract.",
+        fix: "Rewrite it as plain code or with `Simd`, or port it to an `asm fn` in plain Rattle.",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R106",
+        severity: Severity::Blocker,
+        title: "`core::arch` intrinsics",
+        why: "Rattle has no `core::arch` (`std::arch`), and no `target_feature` ever holds.",
+        fix: "Use the library's `Simd<T, N>`, or keep only the portable path.",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R107",
+        severity: Severity::Blocker,
+        title: "`include_bytes!`",
+        why: "Rattle has no `include_bytes!`.",
+        fix: "Generate a `.rs` file with the bytes as an array, or read the file at run time.",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R108",
+        severity: Severity::Blocker,
+        title: "Derive needs a procedural macro",
+        why: "This derive isn't a standard one, and Rattle has no procedural macros.",
+        fix: "Write the impl by hand, or define the derive with macro rules in this crate.",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R109",
+        severity: Severity::Blocker,
+        title: "Attribute needs a procedural macro",
+        why: "This isn't one of Rust's built-in attributes, so a procedural macro has to supply it, and Rattle has none.",
+        fix: "Write out what the macro generates.",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R110",
+        severity: Severity::Blocker,
+        title: "`extern \"system\"`",
+        why: "Rattle refuses the `system` ABI.",
+        fix: "Write `extern \"C\"`, which is the same ABI on x86-64 Linux, Rattle's only target.",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R111",
+        severity: Severity::Blocker,
+        title: "Static in an `extern` block",
+        why: "Rattle refuses statics that are declared in `extern` blocks.",
+        fix: "Reach the value through a foreign function.",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R112",
+        severity: Severity::Blocker,
+        title: "`#[link]`",
+        why: "Rattle refuses `#[link]`.",
+        fix: "Name the foreign library in the Bazel rule's `cc_deps` instead.",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R113",
+        severity: Severity::Blocker,
+        title: "Custom global allocator",
+        why: "Rattle refuses `GlobalAlloc`.",
+        fix: "Remove the `#[global_allocator]`. `Vec` and `Box` can take an allocator of their own.",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R114",
+        severity: Severity::Blocker,
+        title: "`read_volatile`",
+        why: "Rattle refuses `read_volatile`.",
+        fix: "Use an atomic if another thread writes the value.",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R115",
+        severity: Severity::Blocker,
+        title: "Iterator overrides a method that can't be overridden",
+        why: "An iterator can override only `size_hint`, `nth`, `nth_back`, `count` and `last`.",
+        fix: "Delete the override. The default body gives the same answer.",
+        doc: OTHER_RULES,
+    },
+    Rule {
+        id: "R116",
+        severity: Severity::Blocker,
+        title: "`expr_2021` macro fragment",
+        why: "Rattle refuses `$e:expr_2021`.",
+        fix: "Write `$e:expr`.",
+        doc: "rattle/tests/dialect/README.md#older-editions",
+    },
+    // ---- The standard library ----------------------------------------
+    Rule {
+        id: "R201",
+        severity: Severity::Blocker,
+        title: "`std::process::Command`",
+        why: "Rattle's library can't start a process, so it has no `Command`.",
+        fix: "Keep the launching in a program outside Rattle.",
+        doc: "rattle/library/std/README.md#io-files-and-the-process",
+    },
+    Rule {
+        id: "R202",
+        severity: Severity::Blocker,
+        title: "Setting an environment variable",
+        why: "Nothing in Rattle's library sets an environment variable.",
+        fix: "Pass the value as an argument, or keep it in your own state.",
+        doc: "rattle/library/std/README.md#io-files-and-the-process",
+    },
+    Rule {
+        id: "R203",
+        severity: Severity::Blocker,
+        title: "Timed wait on a `Condvar`",
+        why: "Rattle's `Condvar` has no timed wait.",
+        fix: "Wait without a timeout, and have another thread notify when time is up.",
+        doc: "rattle/library/std/README.md#threads-and-locks",
+    },
+    Rule {
+        id: "R204",
+        severity: Severity::Blocker,
+        title: "`new_cyclic` or `increment_strong_count`",
+        why: "Rattle's `Rc` and `Arc` have no `new_cyclic` or `increment_strong_count`.",
+        fix: "Build the value first, then store the `Weak` back-reference in a cell.",
+        doc: "rattle/library/std/README.md#allocation-and-pointers",
+    },
+    Rule {
+        id: "R205",
+        severity: Severity::Blocker,
+        title: "`Ref::map`",
+        why: "Rattle's `RefCell` has no `Ref::map`.",
+        fix: "Borrow the cell and take the field in the same scope.",
+        doc: "rattle/library/std/README.md#allocation-and-pointers",
+    },
+    // ---- Behavior ------------------------------------------------------
+    Rule {
+        id: "R301",
+        severity: Severity::Behavior,
+        title: "`catch_unwind` never catches",
+        why: "A panic kills the process without unwinding, so `catch_unwind` never gives an `Err`.",
+        fix: "Return a `Result` for anything you need to recover from.",
+        doc: "rattle/library/std/README.md#formatting-and-text",
+    },
+    Rule {
+        id: "R302",
+        severity: Severity::Behavior,
+        title: "`HashMap::new()` has a fixed seed",
+        why: "`HashMap::new()` and `HashSet::new()` have a fixed seed, so keys that an attacker picks can make them quadratic.",
+        fix: "A program that takes untrusted keys, like a server, has to ask for `RandomState`.",
+        doc: "rattle/tests/dialect/README.md#comparisons",
+    },
+    Rule {
+        id: "R303",
+        severity: Severity::Behavior,
+        title: "`Backtrace` is empty",
+        why: "A `Backtrace` has no frames: `capture` gives a disabled one and `force_capture` an unsupported one.",
+        fix: "Don't rely on backtraces to diagnose a failure.",
+        doc: "rattle/library/std/README.md#formatting-and-text",
+    },
+    Rule {
+        id: "R304",
+        severity: Severity::Behavior,
+        title: "Panic hook misses some panics",
+        why: "A hook runs for the panic macros, `expect`, a `Result`'s `unwrap` and `panic_any`. It doesn't run for a bad index, an `Option`'s `unwrap` or an overflow.",
+        fix: "Don't rely on the hook for cleanup or reporting.",
+        doc: "rattle/library/std/README.md#formatting-and-text",
+    },
+    // ---- Proof work ------------------------------------------------------
+    Rule {
+        id: "R401",
+        severity: Severity::Proof,
+        title: "Unsafe code",
+        why: "Rattle verifies `unsafe` code like the rest. Raw pointers usually need a proof written by hand, which is much more work.",
+        fix: "Where you can, use indices, `split_at_mut`, `Simd` or the library's collections. Otherwise see `rattle/docs/BY_HAND.md`.",
+        doc: "rattle/docs/BY_HAND.md",
+    },
+    Rule {
+        id: "R402",
+        severity: Severity::Proof,
+        title: "Foreign functions",
+        why: "A foreign function's contract is taken as an axiom, and no theorem covers the resulting executable.",
+        fix: "Replace the calls with Rattle code, or accept a verdict that lists them as axioms. Name the libraries in the rule's `cc_deps`.",
+        doc: FFI,
+    },
+    Rule {
+        id: "R403",
+        severity: Severity::Proof,
+        title: "Function exported to foreign code",
+        why: "A program that foreign code calls into needs `proved = False`, so it gets no verdict.",
+        fix: "Keep the exported function thin and put the logic in a crate of its own.",
+        doc: "rattle/compiler/backend/abi/ffi/README.md#callbacks-and-exports",
+    },
+    Rule {
+        id: "R404",
+        severity: Severity::Proof,
+        title: "Iterator override that owes a proof",
+        why: "An override of an iterator's `count`, `last`, `nth` or `nth_back` owes its trait's `ensures`.",
+        fix: "Leave the override out, or answer the goal with `counts_anyhow`, `lasts_anyhow` or `skips_anyhow` from `core`.",
+        doc: "rattle/tests/dialect/README.md#what-still-needs-a-proof",
+    },
+    // ---- Setup -----------------------------------------------------------
+    Rule {
+        id: "R501",
+        severity: Severity::Setup,
+        title: "`env!` or `option_env!`",
+        why: "These read only the Bazel rule's `crate_env`, never the compiler's environment. Cargo isn't there to set `CARGO_PKG_VERSION` and the like.",
+        fix: "Add each variable to `crate_env`.",
+        doc: "rattle/tests/dialect/README.md#conditions",
+    },
+    Rule {
+        id: "R502",
+        severity: Severity::Setup,
+        title: "`thread_local!`",
+        why: "A crate that uses `thread_local!` needs `const_eval = True` in its rule.",
+        fix: "Add `const_eval = True`.",
+        doc: A_CRATE,
+    },
+    Rule {
+        id: "R503",
+        severity: Severity::Setup,
+        title: "Constant or static that calls a function",
+        why: "A constant or a static that calls the library, such as `AtomicUsize::new(0)` or `size_of`, needs `const_eval = True`.",
+        fix: "Add `const_eval = True`. It isn't needed if the call is to a `const fn` of this crate.",
+        doc: A_CRATE,
+    },
+    // ---- Review and notes --------------------------------------------------
+    Rule {
+        id: "R601",
+        severity: Severity::Review,
+        title: "Unstable feature",
+        why: "Rattle's docs describe stable Rust as of the 2024 edition. Nothing says that a nightly `#![feature]` works.",
+        fix: "Check the feature against Rattle, or remove it.",
+        doc: DIALECT,
+    },
+    Rule {
+        id: "R602",
+        severity: Severity::Review,
+        title: "Impl for `str` or `[T]`",
+        why: "`str` and `[T]` aren't types in Rattle. An impl for one meets no bound, and its trait has to be the crate's own, with no associated type.",
+        fix: "If generic code needs the impl, write it for `&str` or `&[T]`.",
+        doc: "rattle/tests/dialect/README.md#what-has-no-size",
+    },
+    Rule {
+        id: "R603",
+        severity: Severity::Info,
+        title: "`#![no_std]`",
+        why: "`#![no_std]` hides nothing in Rattle: `core` and `alloc` both name `std` if the crate depends on it.",
+        fix: "Nothing to do, but a method of your own trait can become ambiguous with one of `std`'s.",
+        doc: "rattle/tests/dialect/README.md#gotchas-in-lookup",
+    },
+    Rule {
+        id: "R604",
+        severity: Severity::Info,
+        title: "Code for other targets is erased",
+        why: "Rattle builds only for x86-64 Linux, and no `target_feature` holds. What a false `cfg` marks is erased before any other pass.",
+        fix: "Nothing to do. These items weren't scanned.",
+        doc: "rattle/tests/dialect/README.md#conditions",
+    },
+    Rule {
+        id: "R605",
+        severity: Severity::Review,
+        title: "File could not be parsed",
+        why: "rattleify couldn't parse this file, so nothing in it was checked.",
+        fix: "Check that it compiles with rustc. If it does, it may use syntax newer than rattleify's parser.",
+        doc: DIALECT,
+    },
+    Rule {
+        id: "R606",
+        severity: Severity::Review,
+        title: "Module file not found",
+        why: "rattleify couldn't find the file of a `mod` declaration, so that module wasn't checked.",
+        fix: "Check the module's path. Rattle wants a `#[path]` to stay inside the folder of the crate's root.",
+        doc: "rattle/tests/dialect/README.md#rs-files",
+    },
+];
+
+pub fn rule(id: &str) -> &'static Rule {
+    RULES
+        .iter()
+        .find(|rule| rule.id == id)
+        .unwrap_or_else(|| panic!("no rule {id}"))
+}
+
+/// What holds for every crate in Rattle's Rust dialect, whatever its code.
+pub const ALWAYS: &[&str] = &[
+    "Integer overflow, division by zero and a bad index always panic. rustc's release builds wrap on overflow instead.",
+    "A panic kills the process at once. Nothing unwinds and no destructor runs.",
+    "A method call can pick another method than rustc does, with no warning (\"Gotchas in lookup\" in the dialect's README).",
+    "A passing build proves memory safety only. The program may still panic, run forever or give a wrong answer.",
+    "The only target is x86-64 Linux, and builds run through Bazel.",
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn ids_are_unique_and_docs_point_into_rattle() {
+        let mut seen = HashSet::new();
+        for rule in RULES {
+            assert!(seen.insert(rule.id), "duplicate id {}", rule.id);
+            assert!(
+                rule.doc.starts_with("rattle/"),
+                "{} cites {}",
+                rule.id,
+                rule.doc
+            );
+        }
+    }
+}
