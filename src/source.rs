@@ -122,6 +122,16 @@ const TEST_ATTRIBUTES: &[&str] = &[
     "test_case",
 ];
 
+/// The words that Rattle's lexer takes `r#` before: its keywords, but for `crate`, `self`,
+/// `Self`, `super`, `ghost`, `requires` and `ensures`.
+const RAW_KEYWORDS: &[&str] = &[
+    "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "do", "dyn",
+    "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl", "in", "let",
+    "loop", "macro", "match", "mod", "move", "mut", "override", "priv", "pub", "ref", "return",
+    "static", "struct", "trait", "true", "try", "type", "typeof", "unsafe", "unsized", "use",
+    "virtual", "where", "while", "yield",
+];
+
 /// What an item's surroundings say about it.
 #[derive(Clone, Default)]
 struct Scope {
@@ -489,6 +499,20 @@ impl Checker<'_> {
             finding.when = Some(conditions.join(" and "));
         }
         self.findings.push(finding);
+    }
+
+    /// Reports a name with `r#` where Rattle doesn't take one. `quoted` says that the name
+    /// is a lifetime's or a label's.
+    fn raw_name(&mut self, name: &Ident, quoted: bool) {
+        let text = name.to_string();
+        let Some(word) = text.strip_prefix("r#") else {
+            return;
+        };
+        if quoted {
+            self.report("R117", format!("`'{text}`"), name.span());
+        } else if !RAW_KEYWORDS.contains(&word) {
+            self.report("R117", format!("`{text}`"), name.span());
+        }
     }
 
     /// Enters an item, or says that a `cfg` erases it.
@@ -877,8 +901,10 @@ impl Checker<'_> {
         while let Some(tree) = trees.next() {
             match tree {
                 TokenTree::Ident(ident) => {
+                    let quoted = std::mem::take(&mut after_tick);
+                    self.raw_name(&ident, quoted);
                     // `'static` is a lifetime, not the keyword.
-                    if std::mem::take(&mut after_tick) {
+                    if quoted {
                         previous = None;
                         continue;
                     }
@@ -1120,6 +1146,15 @@ impl<'ast> Visit<'ast> for Checker<'_> {
         visit::visit_path(self, path);
     }
 
+    fn visit_ident(&mut self, name: &'ast Ident) {
+        self.raw_name(name, false);
+    }
+
+    // A lifetime or a label. Its name isn't visited again as a plain one.
+    fn visit_lifetime(&mut self, lifetime: &'ast syn::Lifetime) {
+        self.raw_name(&lifetime.ident, true);
+    }
+
     fn visit_macro(&mut self, node: &'ast syn::Macro) {
         let name = node
             .path
@@ -1192,6 +1227,41 @@ mod tests {
             rules("const DATA: &[u8] = include_bytes!(\"data.bin\");"),
             ["R107"]
         );
+    }
+
+    #[test]
+    fn raw_names() {
+        let none: [&str; 0] = [];
+        assert_eq!(
+            rules("fn f(r#type: u8, r#gen: u8) -> u8 { r#type + r#gen }"),
+            none
+        );
+        assert_eq!(rules("fn f(r#foo: u8) -> u8 { r#foo }"), ["R117", "R117"]);
+        assert_eq!(
+            rules("fn f(r#ensures: u8, r#union: u8) {}"),
+            ["R117", "R117"]
+        );
+        assert_eq!(
+            rules("struct S { r#name: u8 } mod r#inner {}"),
+            ["R117", "R117"]
+        );
+        // A lifetime or a label takes no `r#` at all, even before a keyword.
+        assert_eq!(
+            rules("fn f<'r#type>(x: &'r#type u8) -> &'r#type u8 { x }"),
+            ["R117", "R117", "R117"]
+        );
+        assert_eq!(
+            rules("fn f() { 'r#out: loop { break 'r#out; } }"),
+            ["R117", "R117"]
+        );
+        // Inside a macro's rules, where the code is only tokens.
+        assert_eq!(
+            rules("macro_rules! m { () => { let r#foo = 1; let r#type = 2; }; }"),
+            ["R117"]
+        );
+        let (found, _) = check("fn f(r#foo: u8) {}");
+        assert_eq!(found[0].message, "`r#foo`");
+        assert_eq!((found[0].line, found[0].column), (Some(1), Some(6)));
     }
 
     #[test]

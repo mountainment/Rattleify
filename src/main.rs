@@ -6,6 +6,7 @@
 //! its Bazel rules will need. `init` writes those rules. This tool is unofficial.
 
 mod bazel;
+mod build_script;
 mod cfg;
 mod init;
 mod manifest;
@@ -236,7 +237,11 @@ fn scan_package(dir: &Path, choices: &Choices) -> Result<Scanned, String> {
     let mut scanned = source::scan(&package.dir, &roots);
     let plan = bazel::plan(&package, &scanned, choices);
 
+    let reads_out_dir = scanned.env_names.iter().any(|name| name == "OUT_DIR");
+    let mut script_findings = build_script::findings(&package, reads_out_dir);
+
     let mut findings = package.findings;
+    findings.append(&mut script_findings);
     findings.append(&mut scanned.findings);
     if scanned.stats.erased_items > 0 {
         let erased = manifest::count(scanned.stats.erased_items, "item", "items");

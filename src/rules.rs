@@ -99,9 +99,9 @@ pub const RULES: &[Rule] = &[
     Rule {
         id: "R002",
         severity: Severity::Blocker,
-        title: "Build script",
-        why: "Rattle has no build scripts, so `build.rs` never runs.",
-        fix: "Do the script's work ahead of time and check the result in, or move it to a Bazel rule. Variables it sets for `env!` go in the rule's `crate_env`.",
+        title: "Build script that the crate needs",
+        why: "Rattle has no build scripts, so `build.rs` never runs. This one builds or links foreign code, writes code for the crate, or does something that rattleify can't read, so the crate is incomplete without it.",
+        fix: "Do the script's work ahead of time and check the result in, or move it to a Bazel rule.",
         doc: MISSING,
     },
     Rule {
@@ -175,6 +175,22 @@ pub const RULES: &[Rule] = &[
         why: "rattleify scans only the library and binaries. In Rattle a separate test crate needs a rule of its own, and nothing runs benches or doc tests.",
         fix: "Move the tests you want kept into `#[test]` functions in the crate, or give each file a rule.",
         doc: "rattle/tests/runner/README.md",
+    },
+    Rule {
+        id: "R013",
+        severity: Severity::Review,
+        title: "Build script that only sets `cfg` flags",
+        why: "Rattle has no build scripts, so `build.rs` never runs and none of its flags is set. Code under `cfg(flag)` is left out and code under `cfg(not(flag))` is kept. This scan read the crate that way.",
+        fix: "For each flag, see whether the script would set it for a current compiler on x86-64 Linux. If it would, the crate is missing that code, so make it unconditional by hand. Nothing else of the script is needed.",
+        doc: MISSING,
+    },
+    Rule {
+        id: "R014",
+        severity: Severity::Setup,
+        title: "Build script that sets variables for `env!`",
+        why: "Rattle has no build scripts, so `build.rs` never runs and `env!` finds none of the variables that it sets. `env!` reads only the Bazel rule's `crate_env`.",
+        fix: "Give each variable a value in `crate_env`.",
+        doc: "rattle/tests/dialect/README.md#conditions",
     },
     // ---- The language ------------------------------------------------
     Rule {
@@ -304,6 +320,14 @@ pub const RULES: &[Rule] = &[
         why: "Rattle refuses `$e:expr_2021`.",
         fix: "Write `$e:expr`.",
         doc: "rattle/tests/dialect/README.md#older-editions",
+    },
+    Rule {
+        id: "R117",
+        severity: Severity::Blocker,
+        title: "`r#` before a name that isn't a keyword",
+        why: "Rattle takes `r#` only before a keyword, as in `r#type`. It refuses `r#name` for any other word, for `ghost`, `requires` and `ensures`, and in a lifetime or a label.",
+        fix: "Write the name without `r#`.",
+        doc: "rattle/tests/dialect/README.md#limits",
     },
     // ---- The standard library ----------------------------------------
     Rule {

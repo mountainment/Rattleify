@@ -178,6 +178,12 @@ pub struct Package {
     pub features: BTreeMap<String, Vec<String>>,
     /// It is a procedural macro crate.
     pub is_macro: bool,
+    /// The build script's path below the package, if it has one.
+    pub build_script: Option<String>,
+    /// The packages under `[build-dependencies]`.
+    pub build_dependencies: Vec<String>,
+    /// The manifest has a `links` key, which says that the script links a library.
+    pub links: bool,
     /// What Cargo would give `env!` for this package, by variable.
     pub fields: BTreeMap<&'static str, String>,
 }
@@ -478,8 +484,8 @@ pub fn load(dir: &Path) -> Result<Package, String> {
         ));
     }
 
-    // The build script.
-    let build = match package.get("build") {
+    // The build script. `build_script::findings` says what it means, once the code is read.
+    let build_script = match package.get("build") {
         Some(Value::String(path)) => Some(path.clone()),
         Some(Value::Boolean(false)) => None,
         _ => dir
@@ -487,11 +493,32 @@ pub fn load(dir: &Path) -> Result<Package, String> {
             .is_file()
             .then(|| "build.rs".to_string()),
     };
-    if let Some(script) = build {
-        let mut finding = Finding::new("R002", format!("`{script}`"));
-        finding.file = Some(script);
-        findings.push(finding);
-    }
+    let mut build_dependencies: Vec<String> = [Some(&table)]
+        .into_iter()
+        .chain(
+            table
+                .get("target")
+                .and_then(Value::as_table)
+                .into_iter()
+                .flat_map(|per_target| per_target.values().map(Value::as_table)),
+        )
+        .flatten()
+        .filter_map(|source| {
+            source
+                .get("build-dependencies")
+                .or_else(|| source.get("build_dependencies"))
+                .and_then(Value::as_table)
+        })
+        .flat_map(|entries| {
+            entries.iter().map(|(key, value)| {
+                let package = value.get("package").and_then(Value::as_str);
+                package.unwrap_or(key).to_string()
+            })
+        })
+        .collect();
+    build_dependencies.sort();
+    build_dependencies.dedup();
+    let links = package.contains_key("links");
 
     // Targets.
     let mut targets: Vec<(Target, PathBuf)> = Vec::new();
@@ -738,6 +765,9 @@ pub fn load(dir: &Path) -> Result<Package, String> {
         locked_packages,
         features: feature_table,
         is_macro,
+        build_script,
+        build_dependencies,
+        links,
         fields,
     })
 }

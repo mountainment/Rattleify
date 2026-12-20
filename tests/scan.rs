@@ -48,6 +48,22 @@ fn a_clean_crate_has_no_known_blockers() {
 }
 
 #[test]
+fn a_build_script_that_only_sets_flags_doesnt_block() {
+    let (code, report) = scan("probed");
+    let one = &report["crates"][0];
+    assert_eq!(code, 0);
+    assert_eq!(one["verdict"], "needs-work");
+    assert_eq!(findings(one, "R002").len(), 0, "{:#}", one["findings"]);
+    let flags = findings(one, "R013");
+    assert_eq!(flags.len(), 1);
+    assert_eq!(flags[0]["severity"], "review");
+    assert_eq!(flags[0]["file"], "build.rs");
+    assert_eq!(flags[0]["message"], "`build.rs` sets 1 flag: has_fast_path");
+    // The crate was read with the flag off, as Rattle would build it.
+    assert_eq!(one["stats"]["erased_items"], 1);
+}
+
+#[test]
 fn a_blocked_crate_says_why() {
     let (code, report) = scan("blocked");
     let one = &report["crates"][0];
