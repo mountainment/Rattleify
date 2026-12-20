@@ -1,0 +1,61 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  test:
+    name: Tests on ${{ matrix.os }}
+    # A pull request from this repository's own branch was already tested when it was pushed.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest stable Rust
+        run: rustup update stable --no-self-update && rustup default stable
+      - name: Run the tests
+        shell: bash
+        run: cargo test --locked 2>&1 | tee test.log
+      - name: Show what failed
+        if: failure()
+        shell: bash
+        run: |
+          # The log needs a sign-in to read. This note on the run's page doesn't.
+          text=$(grep -v -E '^\s*(Compiling|Downloaded|Downloading) ' test.log | tail -n 80 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::error title=Tests failed on ${{ matrix.os }}::$text"
+
+  lint:
+    name: Format and Clippy
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest stable Rust
+        run: rustup update stable --no-self-update && rustup default stable && rustup component add rustfmt clippy
+      - name: Check the formatting
+        run: cargo fmt --check
+      - name: Run Clippy
+        shell: bash
+        run: cargo clippy --all-targets --locked -- -D warnings 2>&1 | tee clippy.log
+      - name: Show what failed
+        if: failure()
+        shell: bash
+        run: |
+          text=$(grep -v -E '^\s*(Compiling|Checking|Downloaded|Downloading) ' clippy.log 2>/dev/null | tail -n 80 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::error title=Format or Clippy failed::$text"
