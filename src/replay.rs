@@ -276,6 +276,17 @@ fn check(function: &Function, case: &Value, line: usize) -> Result<Check, String
         {
             return Err("the original crashed there, which a port isn't held to".to_string());
         }
+        // PHP names the caller when it refuses an argument's type at the call itself, and
+        // the caller of a recorded call is Rust Anything's driver. The function never ran.
+        if error
+            .as_str()
+            .is_some_and(|text| text.contains("/.rust-anything/driver."))
+        {
+            return Err(
+                "the original's language refused the call before the function ran, which is the bindings' to do"
+                    .to_string(),
+            );
+        }
         if function.fallible {
             (format!("check_err({call}, {line});"), false)
         } else {

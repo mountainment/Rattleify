@@ -423,6 +423,16 @@ fn the_text_shows_a_ports_two_halves() {
         "{text}"
     );
     assert!(text.contains("writes 11 of them as 6 tests"), "{text}");
+    // Each case that isn't replayed is counted with its reason.
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    for reason in [
+        "a marker in the value isn't whole",
+        "the call changed an argument or printed",
+        "the original's language refused the call before the function ran",
+        "`src/port.rs` has no `pub fn describe` whose types a literal can have",
+    ] {
+        assert!(flat.contains(reason), "{reason}: {text}");
+    }
     assert!(text.contains("In the bindings, which Rattle isn't to build"));
     // A blocker of the bindings isn't listed as one of the crate's.
     assert!(!text.contains("Blockers (Rattle refuses these)"), "{text}");

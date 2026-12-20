@@ -12,3 +12,4 @@
 {"fn": "half", "args": [4], "ok": {"half": 2}}
 {"fn": "firstKey", "args": [{"b": 1, "a": 2}], "ok": "b"}
 {"fn": "countLabels", "args": [{"$num": "x", "y": 1}], "ok": 0}
+{"fn": "countLabels", "args": [7], "error": "countLabels(): Argument #1 ($labels) must be of type array, int given, called in <crate>/.rust-anything/driver.php on line 125", "error_type": "TypeError"}

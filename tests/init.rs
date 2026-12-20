@@ -766,12 +766,16 @@ fn a_port_of_c_can_be_joined_under_a_c_program() {
             "check"
         ])
     );
+    let text = build["content"].as_str().unwrap();
     // Only a crate with a `main` gets an allocator from Rattle, so the port brings its own.
+    assert!(
+        text.contains("name = \"tally_rs_allocator\",\n    proved = False,\n    root = \"src/rattle_allocator.rs\",\n    deps = [\"@rattle//library/heap\", \"@rattle//library/std\"],"),
+        "{text}"
+    );
     assert!(
         content(&outcome, "src/rattle_allocator.rs")
             .ends_with("#[global_allocator]\nstatic HEAP: heap::Heap = heap::Heap;\n")
     );
-    let text = build["content"].as_str().unwrap();
     assert!(
         text.contains("load(\"@rules_cc//cc:cc_binary.bzl\", \"cc_binary\")"),
         "{text}"

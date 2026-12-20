@@ -393,7 +393,11 @@ pub fn plan(package: &Package, scan: &Scan, choices: &Choices, logic: Option<Log
                 attributes: vec![
                     ("proved", Value::Flag(false)),
                     ("root", Value::Text(allocator_root.clone())),
-                    ("deps", Value::List(vec![Entry::label(HEAP)])),
+                    // `#[global_allocator]` comes with the prelude of `std`.
+                    (
+                        "deps",
+                        Value::List(vec![Entry::label(HEAP), Entry::label(STD)]),
+                    ),
                 ],
             });
             for_join.push(Generated {
