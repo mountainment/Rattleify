@@ -1,0 +1,95 @@
+name: Rattle build
+
+# Builds a crate that `rattleify init` set up, with Rattle itself. That is the only real
+# check of the files that `init` writes.
+#
+# Rattle comes ready-built from rattle-tools/rattle-toolchain, a community project that
+# Anthropic doesn't endorse. Building Rattle from source takes four to six hours. The
+# action and the archive are pinned below, so a change there can't reach this job unseen.
+
+on:
+  push:
+    branches: [main, "work/**"]
+    paths:
+      - "src/**"
+      - "tests/fixtures/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/rattle-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rattle-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  build:
+    name: Build a crate with Rattle
+    # The toolchain was built and tested on Ubuntu 24.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build rattleify
+        run: cargo build --release --locked
+
+      - name: Install Rattle, ready-built by the community
+        uses: rattle-tools/setup-rattle@04c1b83591a5d5435658aaa8b92043b7b97a53cb # v1.0.3
+        with:
+          version: "0.1.0"
+          sha256: 94dc2f19f27feeee0e90350d67dbfc0f532b18d9d28e5c50a3641145bb983963
+
+      - name: Set up the sample crate with rattleify init
+        shell: bash
+        run: |
+          cp -r tests/fixtures/clean "$RUNNER_TEMP/sample"
+          target/release/rattleify scan "$RUNNER_TEMP/sample"
+          target/release/rattleify init "$RUNNER_TEMP/sample" --rattle "$RATTLE_HOME/rattle" --unproved
+          echo "step=init" >> "$GITHUB_ENV"
+
+      - name: Build it without proofs
+        shell: bash
+        working-directory: ${{ runner.temp }}/sample
+        run: |
+          echo "step=the build without proofs" >> "$GITHUB_ENV"
+          bazel build //... 2>&1 | tee "$RUNNER_TEMP/last.log"
+
+      - name: Run its tests
+        shell: bash
+        working-directory: ${{ runner.temp }}/sample
+        run: |
+          echo "step=the tests" >> "$GITHUB_ENV"
+          bazel test //... --test_output=errors 2>&1 | tee "$RUNNER_TEMP/last.log"
+
+      - name: Set it up again, with proofs
+        shell: bash
+        run: |
+          target/release/rattleify init "$RUNNER_TEMP/sample" --rattle "$RATTLE_HOME/rattle" --force
+
+      - name: Build it with proofs
+        shell: bash
+        working-directory: ${{ runner.temp }}/sample
+        run: |
+          echo "step=the build with proofs" >> "$GITHUB_ENV"
+          bazel build //... 2>&1 | tee "$RUNNER_TEMP/last.log"
+
+      - name: Show what failed
+        if: failure()
+        shell: bash
+        run: |
+          # The log needs a sign-in to read. This note on the run's page doesn't.
+          text=$(tail -n 60 "$RUNNER_TEMP/last.log" 2>/dev/null | cut -c1-300 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::error title=Failed at ${step:-the setup}::$text"
+
+      - name: Say what was built
+        if: success()
+        shell: bash
+        run: |
+          echo "::notice title=Rattle built the sample crate::without proofs, its tests, and with proofs. Toolchain rattle-tools 0.1.0."
