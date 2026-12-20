@@ -155,6 +155,20 @@ struct Loaded {
     scope: Scope,
     /// Which root's modules led to it first.
     root: usize,
+    /// The modules from that root down to this file.
+    module: Vec<String>,
+    lines: usize,
+}
+
+/// A file that the walk read.
+pub struct SourceFile {
+    /// The path relative to the crate, with forward slashes.
+    pub path: String,
+    /// Which root's modules led to it first.
+    pub root: usize,
+    /// The modules from that root down to this file. A root's own is empty.
+    pub module: Vec<String>,
+    pub lines: usize,
 }
 
 pub struct Scan {
@@ -166,10 +180,47 @@ pub struct Scan {
     /// How many test functions each root's modules have. A file that two roots share
     /// counts for the first.
     pub tests: Vec<usize>,
+    /// The files that were read, in no order that means anything.
+    pub files: Vec<SourceFile>,
 }
 
 /// Scans the modules below each root file.
 pub fn scan(crate_dir: &Path, roots: &[PathBuf]) -> Scan {
+    let starts: Vec<Start> = roots
+        .iter()
+        .enumerate()
+        .map(|(root, path)| Start {
+            path: path.clone(),
+            root,
+            module: Vec::new(),
+        })
+        .collect();
+    scan_from(crate_dir, &starts, roots.len())
+}
+
+/// Scans some of a crate's top-level modules, each from its own file, as one crate. That
+/// is a port's logic, whose root `init` writes.
+pub fn scan_modules(crate_dir: &Path, modules: &[(String, PathBuf)]) -> Scan {
+    let starts: Vec<Start> = modules
+        .iter()
+        .map(|(name, path)| Start {
+            path: path.clone(),
+            root: 0,
+            module: vec![name.clone()],
+        })
+        .collect();
+    scan_from(crate_dir, &starts, 1)
+}
+
+/// A file to walk from.
+struct Start {
+    path: PathBuf,
+    root: usize,
+    /// The modules above the file. A root has none.
+    module: Vec<String>,
+}
+
+fn scan_from(crate_dir: &Path, starts: &[Start], roots: usize) -> Scan {
     let mut loader = Loader {
         crate_dir,
         seen: HashSet::new(),
@@ -179,9 +230,16 @@ pub fn scan(crate_dir: &Path, roots: &[PathBuf]) -> Scan {
         stats: Stats::default(),
         root: 0,
     };
-    for (index, root) in roots.iter().enumerate() {
-        loader.root = index;
-        loader.load(root, Scope::default(), true);
+    for start in starts {
+        loader.root = start.root;
+        // A root's modules lie beside it, and a module's in a folder of its name.
+        let owns_folder = start.module.is_empty();
+        loader.load(
+            &start.path,
+            Scope::default(),
+            owns_folder,
+            start.module.clone(),
+        );
     }
 
     let mut scan = Scan {
@@ -189,7 +247,17 @@ pub fn scan(crate_dir: &Path, roots: &[PathBuf]) -> Scan {
         stats: loader.stats,
         env_names: Vec::new(),
         needs_const_eval: false,
-        tests: vec![0; roots.len()],
+        tests: vec![0; roots],
+        files: loader
+            .loaded
+            .iter()
+            .map(|loaded| SourceFile {
+                path: loaded.shown.clone(),
+                root: loaded.root,
+                module: loaded.module.clone(),
+                lines: loaded.lines,
+            })
+            .collect(),
     };
     for loaded in &loader.loaded {
         let gate = cfg::gate(&loaded.file.attrs);
@@ -244,7 +312,7 @@ struct Loader<'a> {
 impl Loader<'_> {
     /// `owns_folder` says that the file's child modules lie beside it, as for a
     /// root, a `mod.rs` or a file that a `#[path]` names.
-    fn load(&mut self, path: &Path, scope: Scope, owns_folder: bool) {
+    fn load(&mut self, path: &Path, scope: Scope, owns_folder: bool, module: Vec<String>) {
         let key = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         if !self.seen.insert(key) {
             return;
@@ -259,8 +327,9 @@ impl Loader<'_> {
                 return;
             }
         };
+        let lines = text.lines().count();
         self.stats.files += 1;
-        self.stats.lines += text.lines().count();
+        self.stats.lines += lines;
         let file = match syn::parse_file(&text) {
             Ok(file) => file,
             Err(error) => {
@@ -280,16 +349,25 @@ impl Loader<'_> {
         } else {
             folder.join(path.file_stem().unwrap_or_default())
         };
-        self.modules(&file.items, path, &children, &scope);
+        self.modules(&file.items, path, &children, &scope, &module);
         self.loaded.push(Loaded {
             shown,
             file,
             scope,
             root: self.root,
+            module,
+            lines,
         });
     }
 
-    fn modules(&mut self, items: &[Item], file: &Path, children: &Path, scope: &Scope) {
+    fn modules(
+        &mut self,
+        items: &[Item],
+        file: &Path,
+        children: &Path,
+        scope: &Scope,
+        parents: &[String],
+    ) {
         for item in items {
             match item {
                 Item::Macro(definition) => {
@@ -308,8 +386,10 @@ impl Loader<'_> {
                         .to_string()
                         .trim_start_matches("r#")
                         .to_string();
+                    let mut below = parents.to_vec();
+                    below.push(name.clone());
                     if let Some((_, items)) = &module.content {
-                        self.modules(items, file, &children.join(&name), &inner);
+                        self.modules(items, file, &children.join(&name), &inner, &below);
                         continue;
                     }
                     let named = path_attribute(&module.attrs);
@@ -321,7 +401,7 @@ impl Loader<'_> {
                         ],
                     };
                     match candidates.into_iter().find(|candidate| candidate.is_file()) {
-                        Some(path) => self.load(&path, inner, named.is_some()),
+                        Some(path) => self.load(&path, inner, named.is_some(), below),
                         None => {
                             let start = module.ident.span().start();
                             let mut finding = Finding::new("R606", format!("`mod {name};`"));

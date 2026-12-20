@@ -510,6 +510,22 @@ pub const RULES: &[Rule] = &[
         fix: "Check the module's path. Rattle wants a `#[path]` to stay inside the folder of the crate's root.",
         doc: "rattle/tests/dialect/README.md#rs-files",
     },
+    Rule {
+        id: "R701",
+        severity: Severity::Blocker,
+        title: "Port logic uses something from its bindings",
+        why: "Rattle builds a port's logic as a crate of its own, from `src/port.rs` and the crate's own modules that it names. This name is at the crate's root and is neither one of those modules nor re-exported from one, so it belongs to the bindings in `src/lib.rs`, which Rattle doesn't build.",
+        fix: "Move what the logic needs into `src/port.rs` or into a module of its own, and have the bindings call it there. `rattleify scan --whole` judges the crate as one instead.",
+        doc: "rattle/tests/dialect/README.md#rs-files",
+    },
+    Rule {
+        id: "R702",
+        severity: Severity::Setup,
+        title: "Port logic names an outside crate",
+        why: "Rattle has no package manager, so a crate that the logic names has to be built by Rattle too, from source, by a rule that you write. Logic that names none is built as it is.",
+        fix: "Write that part of the logic with `std` alone, or give the crate a Rattle rule and add its label to `deps`. `rattleify scan <its folder>` says whether Rattle can build the crate; `scan --deps` finds the folder.",
+        doc: A_CRATE,
+    },
 ];
 
 pub fn rule(id: &str) -> &'static Rule {

@@ -17,6 +17,10 @@ const BAZEL_VERSION: &str = "9.3.1";
 const BESIDE: &str = "../rattle/rattle";
 /// What Rattle's example keeps out of git.
 const IGNORED: &[&str] = &["/bazel-*", "/MODULE.bazel.lock"];
+/// A file with more lines than this is shown in part under `--dry-run`.
+const LONG: usize = 80;
+/// How many of its lines are shown.
+const SHOWN: usize = 40;
 
 pub struct Options {
     /// The `rattle/` folder of a checkout of anthropics/rattle.
@@ -280,6 +284,12 @@ fn named(given: &[PathBuf], module_root: &Path, crates: &[Crate]) -> Result<Vec<
             .filter(|one| !one.plan.rules.is_empty())
             .filter_map(|one| place(&one.dir.join("BUILD.bazel"))),
     );
+    written.extend(crates.iter().flat_map(|one| {
+        one.plan
+            .files
+            .iter()
+            .filter_map(|file| place(&one.dir.join(&file.path)))
+    }));
     let ignore = place(&module_root.join(".gitignore"));
 
     let mut places = Vec::new();
@@ -304,6 +314,13 @@ fn named(given: &[PathBuf], module_root: &Path, crates: &[Crate]) -> Result<Vec<
         }
     }
     Ok(places)
+}
+
+/// Whether an earlier run of `init` wrote a source file, going by how each one starts.
+fn is_ours(text: &str) -> bool {
+    text.lines()
+        .take(3)
+        .any(|line| line.contains("`rattleify init` wrote"))
 }
 
 /// A path as it goes on a command line.
@@ -362,6 +379,22 @@ impl Writer<'_> {
 
     /// Writes a file, unless one is there with other contents and isn't to be replaced.
     fn put(&mut self, path: &Path, content: String, rules: Vec<String>) -> Result<Action, String> {
+        self.put_as(path, content, rules, false)
+    }
+
+    /// Writes a source file that `init` makes from the crate's other files. One that an
+    /// earlier run wrote is replaced, since nobody is meant to edit it.
+    fn put_generated(&mut self, path: &Path, content: String) -> Result<Action, String> {
+        self.put_as(path, content, Vec::new(), true)
+    }
+
+    fn put_as(
+        &mut self,
+        path: &Path,
+        content: String,
+        rules: Vec<String>,
+        generated: bool,
+    ) -> Result<Action, String> {
         let shown = self.shown(path);
         let existing = match fs::read(path) {
             Ok(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
@@ -372,6 +405,7 @@ impl Writer<'_> {
             None => Action::Wrote,
             Some(existing) if same(existing, &content) => Action::Unchanged,
             Some(_) if self.replaces(path) => Action::Replaced,
+            Some(existing) if generated && is_ours(existing) => Action::Replaced,
             Some(_) => Action::Kept,
         };
         let content = match (action, existing) {
@@ -507,6 +541,9 @@ pub fn run(module_root: &Path, crates: &[Crate], options: &Options) -> Result<Ou
             .map(|rule| rule.name.clone())
             .collect();
         writer.put(&path, bazel::build_file(&one.plan.rules), rules)?;
+        for file in &one.plan.files {
+            writer.put_generated(&one.dir.join(&file.path), file.content.clone())?;
+        }
     }
 
     Ok(Outcome {
@@ -564,6 +601,15 @@ pub fn text(outcome: &Outcome) -> String {
                 continue;
             }
             let _ = writeln!(out, "\n--- {}", file.path);
+            // A replay can run to thousands of lines, which `--json` has in full.
+            let lines = file.content.lines().count();
+            if lines > LONG {
+                for line in file.content.lines().take(SHOWN) {
+                    let _ = writeln!(out, "{line}");
+                }
+                let _ = writeln!(out, "... and {} more lines", lines - SHOWN);
+                continue;
+            }
             out.push_str(&file.content);
             if !file.content.ends_with('\n') {
                 out.push('\n');

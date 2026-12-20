@@ -298,3 +298,114 @@ fn a_reader_that_stops_early_isnt_a_failure() {
         assert_eq!(complaint, "", "{arguments:?}");
     }
 }
+
+#[test]
+fn a_port_is_judged_by_its_logic() {
+    let (code, report) = scan("port-js");
+    let one = &report["crates"][0];
+    let port = &one["port"];
+    // The bindings need procedural macros, and the logic doesn't.
+    assert_eq!(code, 0);
+    assert_eq!(one["verdict"], "needs-work");
+    assert_eq!(port["bindings"], "blocked");
+    assert_eq!(port["made_with"], "rust-anything");
+    assert_eq!(port["language"], "TypeScript");
+    assert_eq!(port["original"], "src/labels.ts");
+    assert_eq!(port["modules"], serde_json::json!(["port", "js"]));
+    assert_eq!(
+        port["files"],
+        serde_json::json!(["src/js.rs", "src/port.rs", "src/port/words.rs"])
+    );
+    assert_eq!(port["outside_crates"][0]["name"], "serde_json");
+    assert_eq!(port["outside_crates"][0]["first"], "src/port.rs:8");
+
+    let macros = findings(one, "R109");
+    assert_eq!(macros.len(), 3);
+    assert!(macros.iter().all(|finding| finding["part"] == "bindings"));
+    let named = findings(one, "R702");
+    assert_eq!(named.len(), 1, "{:#}", one["findings"]);
+    assert_eq!(named[0]["part"], "logic");
+    assert_eq!(named[0]["file"], "src/port.rs");
+
+    // Its rule builds the logic alone, with only the crate that the logic names.
+    let rules = one["build_rules"].as_str().unwrap();
+    assert!(rules.contains("root = \"src/rattle_port.rs\""), "{rules}");
+    assert!(rules.contains("`serde_json` has no label yet"), "{rules}");
+    assert!(!rules.contains("napi"), "{rules}");
+}
+
+#[test]
+fn a_ports_recording_is_counted() {
+    let (code, report) = scan("port-c");
+    let one = &report["crates"][0];
+    let port = &one["port"];
+    assert_eq!(code, 0);
+    assert_eq!(port["language"], "C");
+    assert_eq!(port["bridge"], "c-abi");
+    assert_eq!(port["modules"], serde_json::json!(["port", "wide"]));
+    assert_eq!(port["bindings"], "needs-work");
+    let recording = &port["recording"];
+    assert_eq!(recording["file"], "cases.jsonl");
+    assert_eq!(recording["cases"], 21);
+    assert_eq!(recording["replayed"], 18);
+    assert_eq!(recording["tests"], 7);
+    let skipped = recording["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), 3, "{skipped:#?}");
+    assert!(skipped.iter().all(|one| one["cases"] == 1));
+
+    let rules = one["build_rules"].as_str().unwrap();
+    assert!(
+        rules.contains("unproved_tests = [\"rattle_replay\"]"),
+        "{rules}"
+    );
+    assert!(rules.contains("name = \"tally_rs_test\""), "{rules}");
+    // The unsafe code is in the bindings, so the logic owes no proof for it.
+    let unsafe_code = findings(one, "R401");
+    assert_eq!(unsafe_code.len(), 1);
+    assert_eq!(unsafe_code[0]["part"], "bindings");
+}
+
+#[test]
+fn logic_that_leans_on_its_bindings_is_blocked() {
+    let (code, report) = scan("port-stray");
+    let one = &report["crates"][0];
+    assert_eq!(code, 1);
+    assert_eq!(one["verdict"], "blocked");
+    let strays = findings(one, "R701");
+    assert_eq!(strays.len(), 1, "{:#}", one["findings"]);
+    assert_eq!(strays[0]["message"], "`crate::limit`");
+    assert_eq!(strays[0]["file"], "src/port.rs");
+    assert_eq!(strays[0]["line"], 5);
+}
+
+#[test]
+fn a_port_can_be_judged_as_one_crate() {
+    let output = run(&["scan", "port-js", "--whole", "--json"]);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let one = &report["crates"][0];
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(one["verdict"], "blocked");
+    assert!(one.get("port").is_none());
+    assert!(
+        findings(one, "R109")
+            .iter()
+            .all(|finding| finding.get("part").is_none())
+    );
+    assert!(one["build_rules"].as_str().unwrap().contains("napi"));
+}
+
+#[test]
+fn the_text_shows_a_ports_two_halves() {
+    let output = run(&["scan", "port-js"]);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("A port of `src/labels.ts` (TypeScript) that Rust Anything made."));
+    assert!(text.contains("It names 1 outside"), "{text}");
+    assert!(
+        text.contains("Bindings: BLOCKED, with 5 blockers."),
+        "{text}"
+    );
+    assert!(text.contains("writes 7 of them as 3 tests"), "{text}");
+    assert!(text.contains("In the bindings, which Rattle isn't to build"));
+    // A blocker of the bindings isn't listed as one of the crate's.
+    assert!(!text.contains("Blockers (Rattle refuses these)"), "{text}");
+}

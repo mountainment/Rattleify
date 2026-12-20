@@ -12,13 +12,18 @@ mod deps;
 mod init;
 mod manifest;
 mod model;
+mod port;
+mod replay;
 mod report;
 mod rules;
 mod source;
 
 use bazel::Choices;
 use clap::{Parser, Subcommand};
-use model::{Blocker, CrateReport, DependencyReport, DependencyTree, Finding, Report, Verdict};
+use model::{
+    Blocker, CrateReport, DependencyReport, DependencyTree, Finding, OutsideCrate, Part,
+    PortReport, Recording, Report, Verdict,
+};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -52,6 +57,9 @@ enum Action {
         /// Scan the crates that it depends on as well. Needs Cargo and a Cargo.lock; Cargo downloads what it doesn't have yet
         #[arg(long)]
         deps: bool,
+        /// Judge a port that Rust Anything made as one crate, bindings and all, not its logic alone
+        #[arg(long)]
+        whole: bool,
     },
     /// Write the Bazel files that a crate needs to build with Rattle
     ///
@@ -78,6 +86,9 @@ enum Action {
         /// Write `proved = False`, for a first build that skips the proofs and guarantees nothing
         #[arg(long)]
         unproved: bool,
+        /// Set up a port that Rust Anything made as one crate, bindings and all, not its logic alone
+        #[arg(long)]
+        whole: bool,
         /// Replace this one file if it is already there with other contents, and keep the rest. Give it once for each file
         #[arg(long, value_name = "FILE")]
         replace: Vec<PathBuf>,
@@ -137,8 +148,9 @@ fn run(command: Action) -> Result<(String, u8), String> {
             json,
             all,
             deps,
+            whole,
         } => {
-            let report = scan(&path, deps)?;
+            let report = scan(&path, deps, whole)?;
             let text = if json {
                 as_json(&report)
             } else {
@@ -152,6 +164,7 @@ fn run(command: Action) -> Result<(String, u8), String> {
             features,
             no_default_features,
             unproved,
+            whole,
             replace,
             force,
             dry_run,
@@ -162,6 +175,7 @@ fn run(command: Action) -> Result<(String, u8), String> {
                 features,
                 default_features: !no_default_features,
                 proved: !unproved,
+                whole,
                 options: init::Options {
                     rattle,
                     replace,
@@ -214,13 +228,14 @@ struct Scanned {
     plan: bazel::Plan,
 }
 
-fn scan(path: &Path, with_dependencies: bool) -> Result<Report, String> {
+fn scan(path: &Path, with_dependencies: bool, whole: bool) -> Result<Report, String> {
     let module_root = bazel::module_root(path);
     let choices = Choices {
         module_root: &module_root,
         features: &[],
         default_features: true,
         proved: true,
+        whole,
     };
     let dirs = manifest::discover(path)?;
     let mut crates = Vec::new();
@@ -295,21 +310,62 @@ fn dependency_tree(
 }
 
 fn scan_package(dir: &Path, choices: &Choices) -> Result<Scanned, String> {
-    let package = manifest::load(dir)?;
+    let mut package = manifest::load(dir)?;
     let roots: Vec<PathBuf> = package
         .targets
         .iter()
         .map(|(_, root)| root.clone())
         .collect();
     let mut scanned = source::scan(&package.dir, &roots);
-    let plan = bazel::plan(&package, &scanned, choices);
+    let ported = if choices.whole {
+        None
+    } else {
+        ported(&package, &roots, &scanned)
+    };
+    let (plan, mut port) = match ported {
+        Some((port, split)) => {
+            let (logic, report) = logic_of(&package, port, &split);
+            let modules: Vec<(String, PathBuf)> = split
+                .modules
+                .iter()
+                .filter_map(|module| {
+                    let file = scanned
+                        .files
+                        .iter()
+                        .find(|file| file.module.len() == 1 && file.module[0] == module.name)?;
+                    Some((module.name.clone(), package.dir.join(&file.path)))
+                })
+                .collect();
+            let alone = source::scan_modules(&package.dir, &modules);
+            let plan = bazel::plan(&package, &alone, choices, Some(logic));
+            (plan, Some((report, split)))
+        }
+        None => (bazel::plan(&package, &scanned, choices, None), None),
+    };
 
     let reads_out_dir = scanned.env_names.iter().any(|name| name == "OUT_DIR");
     let mut script_findings = build_script::findings(&package, reads_out_dir);
 
-    let mut findings = package.findings;
+    let mut findings = std::mem::take(&mut package.findings);
     findings.append(&mut script_findings);
     findings.append(&mut scanned.findings);
+    if let Some((_, split)) = &port {
+        // The name and the edition are the logic's too. The rest of what the manifest and
+        // the build script say is about the bindings.
+        for finding in &mut findings {
+            let in_logic = match &finding.file {
+                Some(file) => split.files.contains(file),
+                None => false,
+            };
+            let shared = matches!(finding.rule, "R007" | "R008");
+            finding.part = Some(if in_logic || shared {
+                Part::Logic
+            } else {
+                Part::Bindings
+            });
+        }
+        findings.append(&mut port::findings(&package, split));
+    }
     if scanned.stats.erased_items > 0 {
         let erased = manifest::count(scanned.stats.erased_items, "item", "items");
         findings.push(Finding::new("R604", format!("{erased} left out")));
@@ -324,6 +380,7 @@ fn scan_package(dir: &Path, choices: &Choices) -> Result<Scanned, String> {
         path: dir.to_string_lossy().replace('\\', "/"),
         edition: package.edition,
         verdict: Verdict::NoKnownBlockers,
+        port: port.take().map(|(report, _)| report),
         targets: package
             .targets
             .into_iter()
@@ -343,12 +400,119 @@ fn scan_package(dir: &Path, choices: &Choices) -> Result<Scanned, String> {
     })
 }
 
+/// A package's port, if Rust Anything made it and its root has the module `port`.
+fn ported(
+    package: &manifest::Package,
+    roots: &[PathBuf],
+    scanned: &source::Scan,
+) -> Option<(port::Port, port::Split)> {
+    let port = port::detect(package)?;
+    let index = package
+        .targets
+        .iter()
+        .position(|(target, _)| target.kind == "lib")?;
+    let split = port::split(package, &roots[index], index, &scanned.files);
+    (!split.modules.is_empty()).then_some((port, split))
+}
+
+/// How a port's logic is built, and what the report says of the port.
+fn logic_of<'a>(
+    package: &manifest::Package,
+    port: port::Port,
+    split: &port::Split,
+) -> (bazel::Logic<'a>, PortReport) {
+    let folder = package
+        .targets
+        .iter()
+        .find(|(target, _)| target.kind == "lib")
+        .and_then(|(target, _)| {
+            target
+                .root
+                .replace('\\', "/")
+                .rsplit_once('/')
+                .map(|(folder, _)| folder.to_string())
+        })
+        .unwrap_or_default();
+    let below = |name: &str| {
+        if folder.is_empty() {
+            name.to_string()
+        } else {
+            format!("{folder}/{name}")
+        }
+    };
+    let mut notes = vec![format!(
+        "This rule builds the port's logic alone, from `{}`. The bindings in `src/lib.rs` get no rule, and Cargo builds them as before.",
+        below(port::ROOT_FILE)
+    )];
+    let mut files = Vec::new();
+    let replayed = replay::write(package, split);
+    let mut replay_module = None;
+    if let Some(replayed) = &replayed {
+        notes.extend(replayed.notes.iter().cloned());
+        if let Some(text) = &replayed.text {
+            replay_module = Some(replay::MODULE);
+            files.push(bazel::Generated {
+                path: below(&format!("{}.rs", replay::MODULE)),
+                content: text.clone(),
+            });
+        }
+    }
+    files.insert(
+        0,
+        bazel::Generated {
+            path: below(port::ROOT_FILE),
+            content: port::root_text(split, replay_module),
+        },
+    );
+    let logic = bazel::Logic {
+        root: below(port::ROOT_FILE),
+        outside: split.outside.iter().map(|one| one.name.clone()).collect(),
+        replay: replay_module,
+        files,
+        notes,
+    };
+    let report = PortReport {
+        made_with: "rust-anything",
+        language: port.language,
+        original: port.original,
+        bridge: port.bridge,
+        modules: split
+            .modules
+            .iter()
+            .map(|module| module.name.clone())
+            .collect(),
+        files: split.files.clone(),
+        lines: split.lines,
+        outside_crates: split
+            .outside
+            .iter()
+            .map(|one| OutsideCrate {
+                name: one.name.clone(),
+                first: format!("{}:{}", one.file, one.line),
+            })
+            .collect(),
+        root: port::ROOT_FILE,
+        bindings: Verdict::NoKnownBlockers,
+        recording: port.recorded.map(|cases| Recording {
+            file: port::RECORDING_FILE,
+            cases,
+            replayed: replayed.as_ref().map_or(0, |replayed| replayed.cases),
+            tests: replayed.as_ref().map_or(0, |replayed| replayed.tests),
+            skipped: replayed
+                .map(|replayed| replayed.skipped)
+                .unwrap_or_default(),
+        }),
+    };
+    (logic, report)
+}
+
 /// What `rattleify init` was asked for.
 struct InitArguments {
     path: PathBuf,
     features: Vec<String>,
     default_features: bool,
     proved: bool,
+    whole: bool,
     options: init::Options,
 }
 
@@ -360,6 +524,7 @@ fn init(arguments: &InitArguments) -> Result<init::Outcome, String> {
         features: &arguments.features,
         default_features: arguments.default_features,
         proved: arguments.proved,
+        whole: arguments.whole,
     };
     let mut scanned = Vec::new();
     for dir in dirs {

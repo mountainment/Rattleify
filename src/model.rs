@@ -22,6 +22,19 @@ pub struct Finding {
     pub when: Option<String>,
     /// It is in test code, so it doesn't stop the crate itself.
     pub test_only: bool,
+    /// For a port: whether it is about the logic or the bindings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<Part>,
+}
+
+/// The two halves of a port that Rust Anything made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Part {
+    /// `src/port.rs` and the crate's own modules below it, which Rattle is to build.
+    Logic,
+    /// The rest, which ties the logic to the original language and stays with Cargo.
+    Bindings,
 }
 
 impl Finding {
@@ -35,6 +48,7 @@ impl Finding {
             column: None,
             when: None,
             test_only: false,
+            part: None,
         }
     }
 
@@ -122,13 +136,73 @@ pub struct Stats {
     pub erased_items: usize,
 }
 
+/// An outside crate that a port's logic names.
+#[derive(Debug, Serialize)]
+pub struct OutsideCrate {
+    /// The name that the code calls it by.
+    pub name: String,
+    /// The first place that names it.
+    pub first: String,
+}
+
+/// The recording of the original program that Rust Anything keeps with a port.
+#[derive(Debug, Serialize)]
+pub struct Recording {
+    pub file: &'static str,
+    pub cases: usize,
+    /// How many of them `init` writes as tests of the logic.
+    pub replayed: usize,
+    /// How many test functions those make.
+    pub tests: usize,
+    /// Why the other cases aren't replayed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<Skipped>,
+}
+
+/// Recorded cases that `init` leaves out, for one reason.
+#[derive(Debug, Clone, Serialize)]
+pub struct Skipped {
+    pub reason: String,
+    pub cases: usize,
+}
+
+/// What a scan says about a port that Rust Anything made.
+#[derive(Debug, Serialize)]
+pub struct PortReport {
+    pub made_with: &'static str,
+    /// The original's language.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// The file or folder that was ported.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original: Option<String>,
+    /// How the bindings reach the original language, such as `napi` or `c-abi`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bridge: Option<String>,
+    /// The crate's modules that make up the logic: `port`, and its own modules below it.
+    pub modules: Vec<String>,
+    pub files: Vec<String>,
+    pub lines: usize,
+    pub outside_crates: Vec<OutsideCrate>,
+    /// The file that `init` writes as the root of the logic's crate.
+    pub root: &'static str,
+    /// What the bindings alone come to. The crate's `verdict` is the logic's.
+    pub bindings: Verdict,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recording: Option<Recording>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct CrateReport {
     pub name: String,
     /// The crate's folder, as it was given.
     pub path: String,
     pub edition: String,
+    /// For a port, this is the verdict on its logic.
     pub verdict: Verdict,
+    /// It is a port that Rust Anything made, and this is how it divides.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub port: Option<PortReport>,
     pub targets: Vec<Target>,
     pub findings: Vec<Finding>,
     pub dependencies: Vec<Dependency>,
@@ -141,20 +215,36 @@ pub struct CrateReport {
 }
 
 impl CrateReport {
+    /// Whether a finding counts toward the verdict: for a port, only the logic's do.
+    pub fn judged(&self, finding: &Finding) -> bool {
+        self.port.is_none() || finding.part != Some(Part::Bindings)
+    }
+
     pub fn decide(&mut self) {
-        let blocked = self.findings.iter().any(Finding::blocks);
-        let work = self
-            .findings
-            .iter()
-            .any(|finding| finding.severity != Severity::Info)
-            || !self.dependencies.is_empty();
-        self.verdict = if blocked {
-            Verdict::Blocked
-        } else if work {
-            Verdict::NeedsWork
-        } else {
-            Verdict::NoKnownBlockers
+        let verdict = |part: Option<Part>, dependencies: bool| {
+            let mut own = self
+                .findings
+                .iter()
+                .filter(|finding| part.is_none() || finding.part == part);
+            if own.clone().any(Finding::blocks) {
+                Verdict::Blocked
+            } else if dependencies || own.any(|finding| finding.severity != Severity::Info) {
+                Verdict::NeedsWork
+            } else {
+                Verdict::NoKnownBlockers
+            }
         };
+        let has_dependencies = !self.dependencies.is_empty();
+        if self.port.is_some() {
+            // The logic's outside crates are findings of their own.
+            self.verdict = verdict(Some(Part::Logic), false);
+            let bindings = verdict(Some(Part::Bindings), has_dependencies);
+            if let Some(port) = &mut self.port {
+                port.bindings = bindings;
+            }
+        } else {
+            self.verdict = verdict(None, has_dependencies);
+        }
     }
 }
 

@@ -625,3 +625,124 @@ fn the_text_says_what_was_done() {
     assert!(text.contains("--- BUILD.bazel\n"), "{text}");
     assert!(text.contains("bazel build //..."), "{text}");
 }
+
+/// A fresh folder with a copy of one fixture in it.
+fn copy_of(fixture: &str, name: &str) -> PathBuf {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = fs::remove_dir_all(&folder);
+    copy(&Path::new(FIXTURES).join(fixture), &folder);
+    folder
+}
+
+#[test]
+fn a_port_gets_a_root_and_a_replay_for_its_logic() {
+    let outcome = preview(&["port-c"]);
+    let root = content(&outcome, "src/rattle_port.rs");
+    assert!(root.contains("`rattleify init` wrote"), "{root}");
+    assert!(
+        root.ends_with("pub mod port;\npub mod wide;\n\n#[cfg(test)]\nmod rattle_replay;\n"),
+        "{root}"
+    );
+    let replay = content(&outcome, "src/rattle_replay.rs");
+    assert!(
+        replay.contains("check(port::tally_sum(Some(&[72u8, 105u8][..])), (2337i64 as u32), 1);")
+    );
+    assert!(replay.contains("check(port::average(f64::NAN, (1.0f64)), f64::NAN, 9);"));
+    assert!(replay.contains("#[should_panic]\nfn ratio_fails_at_line_16() {"));
+    assert!(replay.contains("check_err(port::parse_level(Some(&[49u8, 50u8][..])), 18);"));
+    let build = file(&outcome, "BUILD.bazel");
+    assert_eq!(
+        build["rules"],
+        serde_json::json!(["tally_rs", "tally_rs_test"])
+    );
+    assert!(
+        build["content"]
+            .as_str()
+            .unwrap()
+            .contains("root = \"src/rattle_port.rs\"")
+    );
+    assert!(notes(&outcome).contains("replays 18 of the 21 cases"));
+    assert!(
+        !Path::new(FIXTURES)
+            .join("port-c/src/rattle_port.rs")
+            .exists()
+    );
+}
+
+#[test]
+fn a_ports_logic_gets_the_modules_and_names_of_its_root() {
+    let outcome = preview(&["port-js"]);
+    let root = content(&outcome, "src/rattle_port.rs");
+    // The bindings' own module stays out, and the name that the root re-exports comes along.
+    assert!(
+        root.contains("pub mod port;\npub mod js;\n\npub use port::title_case;\n"),
+        "{root}"
+    );
+    assert!(!root.contains("glue"), "{root}");
+    let replay = content(&outcome, "src/rattle_replay.rs");
+    assert!(replay.contains("check(port::title_case(String::from(\"hello wide world\")), String::from(\"Hello Wide World\"), 1);"));
+    assert!(
+        replay.contains(
+            "serde_json::from_str::<serde_json::Value>(\"{\\\"a\\\":1,\\\"b\\\":[1,2]}\").unwrap()"
+        ),
+        "{replay}"
+    );
+    assert!(
+        replay.contains(
+            "check(port::pick(vec![String::from(\"a\"), String::from(\"b\")], f64::NAN), None, 8);"
+        ),
+        "{replay}"
+    );
+}
+
+#[test]
+fn what_init_made_from_a_port_is_made_again() {
+    let folder = copy_of("port-c", "port-again");
+    let first = init_in(&folder, &["."]);
+    assert_eq!(file(&first, "src/rattle_replay.rs")["action"], "wrote");
+
+    // The recording changes, so the replay follows it without being asked.
+    let cases = fs::read_to_string(folder.join("cases.jsonl")).unwrap();
+    let fewer: Vec<&str> = cases
+        .lines()
+        .filter(|line| !line.contains("clamp"))
+        .collect();
+    fs::write(folder.join("cases.jsonl"), fewer.join("\n")).unwrap();
+    let second = init_in(&folder, &["."]);
+    assert_eq!(file(&second, "src/rattle_replay.rs")["action"], "replaced");
+    assert_eq!(file(&second, "src/rattle_port.rs")["action"], "unchanged");
+    assert!(!content(&second, "src/rattle_replay.rs").contains("clamp"));
+
+    // A file of that name that a person wrote is kept, as any other is.
+    fs::write(folder.join("src/rattle_port.rs"), "pub mod port;\n").unwrap();
+    let third = init_in(&folder, &["."]);
+    assert_eq!(file(&third, "src/rattle_port.rs")["action"], "kept");
+    assert!(notes(&third).contains("--replace src/rattle_port.rs"));
+}
+
+#[test]
+fn the_replay_of_a_port_passes_under_rustc() {
+    let folder = copy_of("port-c", "port-replay");
+    init_in(&folder, &["."]);
+    // The logic's own crate, as Rattle would build it: from the root that `init` wrote.
+    let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
+    let tests = folder.join(format!("replay{}", std::env::consts::EXE_SUFFIX));
+    let compiled = Command::new(rustc)
+        .args(["--edition", "2021", "--test", "src/rattle_port.rs", "-o"])
+        .arg(&tests)
+        .current_dir(&folder)
+        .output()
+        .expect("rustc runs");
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+    let ran = Command::new(&tests).output().expect("the tests run");
+    let shown = String::from_utf8_lossy(&ran.stdout);
+    // Seven tests replay the recording, and the logic has one of its own.
+    assert!(
+        shown.contains("test result: ok. 8 passed; 0 failed"),
+        "{shown}"
+    );
+}

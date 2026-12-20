@@ -104,3 +104,71 @@ jobs:
           )
           text=$(echo "$text" | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
           echo "::notice title=Rattle built the sample crate::$text"
+
+  port:
+    name: Build a port's logic with Rattle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build rattleify
+        run: cargo build --release --locked
+
+      - name: Install Rattle, ready-built by the community
+        uses: rattle-tools/setup-rattle@04c1b83591a5d5435658aaa8b92043b7b97a53cb # v1.0.3
+        with:
+          version: "0.1.0"
+          sha256: 94dc2f19f27feeee0e90350d67dbfc0f532b18d9d28e5c50a3641145bb983963
+
+      - name: Set up the sample port with rattleify init
+        shell: bash
+        run: |
+          cp -r tests/fixtures/port-c "$RUNNER_TEMP/port"
+          target/release/rattleify scan "$RUNNER_TEMP/port"
+          target/release/rattleify init "$RUNNER_TEMP/port" --rattle "$RATTLE_HOME/rattle" --unproved
+
+      - name: Build its logic without proofs, and replay its recording
+        shell: bash
+        working-directory: ${{ runner.temp }}/port
+        run: |
+          echo "step=the build without proofs" >> "$GITHUB_ENV"
+          bazel build //... 2>&1 | tee "$RUNNER_TEMP/unproved.log"
+          echo "step=the replay" >> "$GITHUB_ENV"
+          bazel test //... --test_output=all 2>&1 | tee "$RUNNER_TEMP/replay.log"
+
+      - name: Set it up again, with proofs
+        shell: bash
+        run: |
+          target/release/rattleify init "$RUNNER_TEMP/port" --rattle "$RATTLE_HOME/rattle" --force
+
+      - name: Build its logic with proofs, and replay again
+        shell: bash
+        working-directory: ${{ runner.temp }}/port
+        run: |
+          echo "step=the build with proofs" >> "$GITHUB_ENV"
+          bazel build //... 2>&1 | tee "$RUNNER_TEMP/proved.log"
+          echo "step=the replay of the proved build" >> "$GITHUB_ENV"
+          bazel test //... --test_output=all 2>&1 | tee "$RUNNER_TEMP/proved-replay.log"
+
+      - name: Show what failed
+        if: failure()
+        shell: bash
+        run: |
+          last=$(ls -t "$RUNNER_TEMP"/*.log 2>/dev/null | head -n 1)
+          text=$(grep -v -E '^(Loading|Analyzing|INFO: (Analyzed|Found|From)|\[[0-9,]+ / [0-9,]+\])' "$last" 2>/dev/null | tail -n 60 | cut -c1-300 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::error title=Failed at ${step:-the setup}::$text"
+
+      - name: Say what was built
+        if: success()
+        shell: bash
+        run: |
+          {
+            echo "Without proofs: $(grep -E 'Build completed' "$RUNNER_TEMP/unproved.log" | tail -n 1)"
+            echo "Replay: $(grep -o -E '[0-9]+ passed, [0-9]+ failed' "$RUNNER_TEMP/replay.log" | tail -n 1)"
+            echo "With proofs: $(grep -E 'Build completed' "$RUNNER_TEMP/proved.log" | tail -n 1)"
+            echo "Replay of the proved build: $(grep -o -E '[0-9]+ passed, [0-9]+ failed' "$RUNNER_TEMP/proved-replay.log" | tail -n 1)"
+          } > "$RUNNER_TEMP/said.txt"
+          cat "$RUNNER_TEMP/said.txt"
+          text=$(sed 's/%/%25/g' "$RUNNER_TEMP/said.txt" | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::notice title=Rattle built the sample port's logic::$text"

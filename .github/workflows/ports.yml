@@ -1,0 +1,62 @@
+name: Real ports
+
+# Rattle builds the logic of Rust Anything's own example ports, as `rattleify init` sets
+# each one up, and runs the replay of its recording. The ports are fetched here at a pinned
+# commit, and nothing of them is kept in this repository.
+
+on:
+  push:
+    branches: [main, "work/**"]
+    paths:
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/ports/**"
+      - ".github/workflows/ports.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ports-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # erkamyaman/rust-anything, 2026-12-19.
+  PORTS_COMMIT: f78a9d9f1268fbb18b80c9f4bffc8db8d64ce708
+
+jobs:
+  sweep:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Without proofs", mode: unproved, shard: 0, of: 1 }
+          - { name: "With proofs, 1 of 4", mode: proved, shard: 0, of: 4 }
+          - { name: "With proofs, 2 of 4", mode: proved, shard: 1, of: 4 }
+          - { name: "With proofs, 3 of 4", mode: proved, shard: 2, of: 4 }
+          - { name: "With proofs, 4 of 4", mode: proved, shard: 3, of: 4 }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build rattleify
+        run: cargo build --release --locked
+      - name: Install Rattle, ready-built by the community
+        uses: rattle-tools/setup-rattle@04c1b83591a5d5435658aaa8b92043b7b97a53cb # v1.0.3
+        with:
+          version: "0.1.0"
+          sha256: 94dc2f19f27feeee0e90350d67dbfc0f532b18d9d28e5c50a3641145bb983963
+      - name: Fetch Rust Anything's example ports at the pinned commit
+        shell: bash
+        run: |
+          git clone --quiet --filter=blob:none --no-checkout https://github.com/erkamyaman/rust-anything "$RUNNER_TEMP/ports"
+          cd "$RUNNER_TEMP/ports"
+          git sparse-checkout set demo
+          git checkout --quiet "$PORTS_COMMIT"
+      - name: Set up, build and replay each port's logic
+        shell: bash
+        run: bash .github/ports/sweep.sh "$RUNNER_TEMP/ports" "$PWD/target/release/rattleify" "${{ matrix.mode }}" "${{ matrix.shard }}" "${{ matrix.of }}"

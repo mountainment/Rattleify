@@ -1,0 +1,21 @@
+{"fn": "tally_sum", "args": ["Hi"], "ok": 2337}
+{"fn": "tally_sum", "args": [""], "ok": 0}
+{"fn": "tally_sum", "args": [null], "ok": 0}
+{"fn": "tally_sum", "args": ["The quick brown fox jumps over the lazy dog"], "ok": 3685539155}
+{"fn": "clamp", "args": [5, 0, 3], "ok": 3}
+{"fn": "clamp", "args": [-7, -5, 5], "ok": -5}
+{"fn": "clamp", "args": [100, 255, 9223372036854775807], "ok": 255}
+{"fn": "average", "args": [1, 2], "ok": 1.5}
+{"fn": "average", "args": [{"$num": "NaN"}, 1.0], "ok": {"$num": "NaN"}}
+{"fn": "average", "args": [{"$num": "-0"}, {"$num": "-0"}], "ok": {"$num": "-0"}}
+{"fn": "average", "args": [1e308, 1e308], "ok": {"$num": "Infinity"}}
+{"fn": "digits", "args": [0], "ok": 1}
+{"fn": "digits", "args": [12345], "ok": 5}
+{"fn": "digits", "args": [-2147483648], "ok": 10}
+{"fn": "ratio", "args": [7, 2], "ok": 3}
+{"fn": "ratio", "args": [1, 0], "error": "SIGFPE"}
+{"fn": "parse_level", "args": ["7"], "ok": 7}
+{"fn": "parse_level", "args": ["12"], "error": "a level is one digit"}
+{"fn": "tally_words", "args": ["a b"], "ok": 2}
+{"fn": "digits", "args": ["ten"], "error": "not a number"}
+{"class": "Tally", "ctor": [], "calls": [["add", [1]]], "results": [1]}

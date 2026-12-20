@@ -77,6 +77,15 @@ pub struct Choices<'a> {
     pub features: &'a [String],
     pub default_features: bool,
     pub proved: bool,
+    /// Take a port that Rust Anything made as any other crate, bindings and all.
+    pub whole: bool,
+}
+
+/// A file that `init` writes beside a crate's `BUILD.bazel`.
+pub struct Generated {
+    /// Relative to the package, with forward slashes.
+    pub path: String,
+    pub content: String,
 }
 
 pub struct Plan {
@@ -85,6 +94,21 @@ pub struct Plan {
     pub notes: Vec<String>,
     /// Chosen features that the package doesn't have.
     pub unknown_features: Vec<String>,
+    /// Source files that the rules need and the crate doesn't have yet.
+    pub files: Vec<Generated>,
+}
+
+/// How a port's logic becomes a crate of its own.
+pub struct Logic<'a> {
+    /// The root file of that crate, relative to the package.
+    pub root: String,
+    /// The outside crates that the logic names, as the code calls them.
+    pub outside: Vec<String>,
+    /// The module of tests that replay the recording, if there is one.
+    pub replay: Option<&'a str>,
+    /// The files to write: the root, and the replay.
+    pub files: Vec<Generated>,
+    pub notes: Vec<String>,
 }
 
 /// The folder that holds `MODULE.bazel`: the nearest one at or above `path` that has
@@ -106,7 +130,10 @@ pub fn module_root(path: &Path) -> PathBuf {
 }
 
 /// Works out a package's rules: one for each target, and one for each target's tests.
-pub fn plan(package: &Package, scan: &Scan, choices: &Choices) -> Plan {
+///
+/// With `logic`, the package is a port, and its one rule builds the logic alone. `scan`
+/// is then a scan of the logic.
+pub fn plan(package: &Package, scan: &Scan, choices: &Choices, logic: Option<Logic>) -> Plan {
     let mut notes = Vec::new();
     if package.is_macro {
         notes.push(
@@ -117,6 +144,7 @@ pub fn plan(package: &Package, scan: &Scan, choices: &Choices) -> Plan {
             rules: Vec::new(),
             notes,
             unknown_features: Vec::new(),
+            files: Vec::new(),
         };
     }
     let enabled = package.enabled(choices.features, choices.default_features);
@@ -127,6 +155,12 @@ pub fn plan(package: &Package, scan: &Scan, choices: &Choices) -> Plan {
     let mut unlabeled = Vec::new();
     for dependency in &package.dependencies {
         if dependency.optional && !enabled.dependencies.contains(&dependency.key) {
+            continue;
+        }
+        // A port's logic needs only the crates that it names.
+        if let Some(logic) = &logic
+            && !logic.outside.contains(&dependency.key.replace('-', "_"))
+        {
             continue;
         }
         let list = match dependency.kind {
@@ -175,6 +209,11 @@ pub fn plan(package: &Package, scan: &Scan, choices: &Choices) -> Plan {
     let mut rules = Vec::new();
     for (index, (target, _)) in package.targets.iter().enumerate() {
         let is_library = target.kind == "lib";
+        // The logic's rule takes the library's place, and the scan of the logic has one root.
+        if logic.is_some() && !is_library {
+            continue;
+        }
+        let index = if logic.is_some() { 0 } else { index };
         let wanted = identifier(&target.name);
         let name = if taken.contains(&wanted) {
             let name = unique(format!("{wanted}_bin"), &mut taken);
@@ -188,7 +227,10 @@ pub fn plan(package: &Package, scan: &Scan, choices: &Choices) -> Plan {
         };
 
         let mut attributes = Vec::new();
-        let root = target.root.replace('\\', "/");
+        let root = match &logic {
+            Some(logic) => logic.root.clone(),
+            None => target.root.replace('\\', "/"),
+        };
         if root
             != if is_library {
                 "src/lib.rs"
@@ -242,9 +284,14 @@ pub fn plan(package: &Package, scan: &Scan, choices: &Choices) -> Plan {
         if !choices.proved {
             attributes.push(("proved", Value::Flag(false)));
         }
-        let tests = scan.tests.get(index).copied().unwrap_or(0);
+        let replay = logic.as_ref().and_then(|logic| logic.replay);
+        let tests = scan.tests.get(index).copied().unwrap_or(0) + usize::from(replay.is_some());
         if tests > 0 && !test_deps.is_empty() {
             attributes.push(("test_deps", Value::List(copy(&test_deps))));
+        }
+        // The replayed cases are checked by running them, not by proof.
+        if let Some(module) = replay.filter(|_| choices.proved) {
+            attributes.push(("unproved_tests", Value::List(vec![Entry::label(module)])));
         }
         let mut own = copy(&deps);
         if let Some(library) = library.as_ref().filter(|_| !is_library) {
@@ -265,7 +312,7 @@ pub fn plan(package: &Package, scan: &Scan, choices: &Choices) -> Plan {
         });
         if tests > 0 {
             let mut attributes = vec![("crate", Value::Text(crate_label))];
-            if !choices.proved {
+            if !choices.proved || replay.is_some() {
                 attributes.push(("proved", Value::Flag(false)));
             }
             rules.push(Rule {
@@ -298,7 +345,11 @@ pub fn plan(package: &Package, scan: &Scan, choices: &Choices) -> Plan {
                 .to_string(),
         );
     }
-    if package
+    let mut files = Vec::new();
+    if let Some(logic) = logic {
+        notes.extend(logic.notes);
+        files = logic.files;
+    } else if package
         .findings
         .iter()
         .any(|finding| finding.rule == "R012")
@@ -310,6 +361,7 @@ pub fn plan(package: &Package, scan: &Scan, choices: &Choices) -> Plan {
         rules,
         notes,
         unknown_features: enabled.unknown,
+        files,
     }
 }
 

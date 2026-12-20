@@ -3,7 +3,7 @@
 use crate::manifest::count;
 use crate::model::{
     CrateReport, DependencyClass, DependencyKind, DependencyReport, DependencyTree, Finding,
-    Report, Verdict,
+    PortReport, Report, Verdict,
 };
 use crate::rules::{self, Rule, Severity};
 use std::fmt::Write;
@@ -64,6 +64,9 @@ fn one_crate(out: &mut String, one: &CrateReport, all: bool) {
         "{} (edition {}) in {}",
         one.name, one.edition, one.path
     );
+    if let Some(port) = &one.port {
+        port_lines(out, one, port);
+    }
     let _ = writeln!(out, "  {}", verdict_line(one));
     let mut scanned = format!(
         "  Scanned {} with {}",
@@ -79,7 +82,7 @@ fn one_crate(out: &mut String, one: &CrateReport, all: bool) {
         let group: Vec<&Finding> = one
             .findings
             .iter()
-            .filter(|finding| finding.severity == severity)
+            .filter(|finding| finding.severity == severity && one.judged(finding))
             .collect();
         if group.is_empty() {
             continue;
@@ -113,7 +116,12 @@ fn one_crate(out: &mut String, one: &CrateReport, all: bool) {
         }
     }
 
-    if !one.dependencies.is_empty() {
+    if let Some(port) = &one.port {
+        bindings(out, one, port, all);
+    }
+
+    // A port's dependencies are its bindings'. What its logic names is among the findings.
+    if !one.dependencies.is_empty() && one.port.is_none() {
         let normal = one
             .dependencies
             .iter()
@@ -160,9 +168,130 @@ fn one_crate(out: &mut String, one: &CrateReport, all: bool) {
     }
 
     if !one.build_rules.is_empty() {
-        let _ = writeln!(out, "\n  Its Bazel rules, which `rattleify init` writes");
+        let heading = if one.port.is_some() {
+            "The Bazel rules of its logic, which `rattleify init` writes"
+        } else {
+            "Its Bazel rules, which `rattleify init` writes"
+        };
+        let _ = writeln!(out, "\n  {heading}");
         for line in one.build_rules.lines() {
             let _ = writeln!(out, "{}", format!("    {line}").trim_end());
+        }
+    }
+}
+
+/// What a port is, before its verdict: where it came from, and what its logic is made of.
+fn port_lines(out: &mut String, one: &CrateReport, port: &PortReport) {
+    let mut origin = String::from("A port");
+    if let Some(original) = &port.original {
+        let _ = write!(origin, " of `{original}`");
+    }
+    if let Some(language) = &port.language {
+        let _ = write!(origin, " ({language})");
+    }
+    origin.push_str(
+        " that Rust Anything made. Rattle is to build its logic, and the verdict is on that.",
+    );
+    wrapped(out, "  ", "  ", &origin);
+
+    let mut logic = format!(
+        "Logic: {} with {}",
+        count(port.files.len(), "file", "files"),
+        count(port.lines, "line", "lines"),
+    );
+    if port.files.len() <= 4 {
+        let _ = write!(logic, " ({})", port.files.join(", "));
+    }
+    let names: Vec<&str> = port
+        .outside_crates
+        .iter()
+        .map(|outside| outside.name.as_str())
+        .collect();
+    if names.is_empty() {
+        logic.push_str(". It names no outside crate.");
+    } else {
+        let _ = write!(
+            logic,
+            ". It names {}: {}.",
+            count(names.len(), "outside crate", "outside crates"),
+            names.join(", ")
+        );
+    }
+    wrapped(out, "  ", "    ", &logic);
+
+    let rest = one.findings.iter().filter(|finding| !one.judged(finding));
+    let blockers = rest.filter(|finding| finding.blocks()).count();
+    let mut bindings = format!("Bindings: {}", port.bindings.label());
+    if blockers > 0 {
+        let _ = write!(
+            bindings,
+            ", with {}",
+            count(blockers, "blocker", "blockers")
+        );
+    }
+    bindings.push_str(". They stay with Cargo, and `--whole` judges the crate as one.");
+    wrapped(out, "  ", "    ", &bindings);
+
+    if let Some(recording) = &port.recording {
+        let mut line = format!(
+            "Recording: `{}` has {}",
+            recording.file,
+            count(recording.cases, "case", "cases")
+        );
+        if recording.replayed > 0 {
+            let _ = write!(
+                line,
+                ", and `rattleify init` writes {} of them as {}.",
+                recording.replayed,
+                count(recording.tests, "test", "tests")
+            );
+        } else {
+            line.push_str(", and none of them can be written as a test.");
+        }
+        wrapped(out, "  ", "    ", &line);
+        for skipped in &recording.skipped {
+            let text = format!(
+                "{} not replayed: {}",
+                count(skipped.cases, "case", "cases"),
+                skipped.reason
+            );
+            wrapped(out, "      ", "        ", &text);
+        }
+    }
+}
+
+/// What a scan found in a port's bindings, which Rattle doesn't build.
+fn bindings(out: &mut String, one: &CrateReport, _port: &PortReport, all: bool) {
+    let rest: Vec<&Finding> = one
+        .findings
+        .iter()
+        .filter(|finding| !one.judged(finding) && finding.severity != Severity::Info)
+        .collect();
+    if rest.is_empty() {
+        return;
+    }
+    let _ = writeln!(out, "\n  In the bindings, which Rattle isn't to build");
+    let mut ids: Vec<&str> = rest.iter().map(|finding| finding.rule).collect();
+    ids.dedup();
+    for id in ids {
+        let rule = rules::rule(id);
+        let places: Vec<&&Finding> = rest.iter().filter(|finding| finding.rule == id).collect();
+        let times = if places.len() > 1 {
+            format!("  ({} places)", places.len())
+        } else {
+            String::new()
+        };
+        let _ = writeln!(
+            out,
+            "    {}  {:8}  {}{times}",
+            rule.id,
+            rule.severity.label(),
+            rule.title
+        );
+        if all {
+            for finding in places {
+                let _ = writeln!(out, "          {}", place(finding));
+            }
         }
     }
 }
@@ -251,7 +380,7 @@ pub fn verdict_line(one: &CrateReport) -> String {
     let blocking: Vec<&Finding> = one
         .findings
         .iter()
-        .filter(|finding| finding.blocks())
+        .filter(|finding| finding.blocks() && one.judged(finding))
         .collect();
     match one.verdict {
         Verdict::Blocked => {

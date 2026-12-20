@@ -1,0 +1,18 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "..",
+  "unit": "src/tally.c",
+  "language": "c",
+  "kind": "c-abi",
+  "crate_name": "tally-rs",
+  "exports": [
+    {"name": "tally_sum", "params": [{"name": "text", "native_type": "const char*"}], "native_return": "uint32_t", "prototype": "uint32_t tally_sum(const char *text)"},
+    {"name": "clamp", "params": [{"name": "value", "native_type": "int"}, {"name": "low", "native_type": "int"}, {"name": "high", "native_type": "int"}], "native_return": "int", "prototype": "int clamp(int value, int low, int high)"},
+    {"name": "average", "params": [{"name": "a", "native_type": "double"}, {"name": "b", "native_type": "double"}], "native_return": "double", "prototype": "double average(double a, double b)"},
+    {"name": "digits", "params": [{"name": "n", "native_type": "int"}], "native_return": "int", "prototype": "int digits(int n)"},
+    {"name": "ratio", "params": [{"name": "a", "native_type": "int"}, {"name": "b", "native_type": "int"}], "native_return": "int", "prototype": "int ratio(int a, int b)"},
+    {"name": "parse_level", "params": [{"name": "text", "native_type": "const char*"}], "native_return": "int", "prototype": "int parse_level(const char *text)"}
+  ],
+  "classes": [],
+  "js_only": []
+}
