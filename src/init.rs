@@ -2,14 +2,14 @@
 //!
 //! The module's files follow Rattle's own example of a module outside its
 //! repository, `rattle/tests/outside`. Nothing that is already there with
-//! other contents is replaced unless `--force` says so.
+//! other contents is replaced unless `--replace` names it or `--force` is given.
 
 use crate::bazel::{self, Plan};
 use crate::rules::RATTLE_COMMIT;
 use serde::Serialize;
 use std::fmt::Write;
 use std::fs;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 /// Rattle's `.bazelversion` at the commit that the rules were read from.
 const BAZEL_VERSION: &str = "9.3.1";
@@ -21,6 +21,9 @@ const IGNORED: &[&str] = &["/bazel-*", "/MODULE.bazel.lock"];
 pub struct Options {
     /// The `rattle/` folder of a checkout of anthropics/rattle.
     pub rattle: Option<String>,
+    /// Files to replace if they are there with other contents.
+    pub replace: Vec<PathBuf>,
+    /// Replace every such file.
     pub force: bool,
     pub dry_run: bool,
 }
@@ -39,7 +42,7 @@ pub struct Crate<'a> {
 pub enum Action {
     /// It wasn't there.
     Wrote,
-    /// It was there with other contents, and `--force` was given.
+    /// It was there with other contents, and `--replace` named it or `--force` was given.
     Replaced,
     /// It was there with other contents, and still is.
     Kept,
@@ -47,6 +50,12 @@ pub enum Action {
     Unchanged,
     /// It was there, and got more lines.
     Extended,
+    /// What `--dry-run` says where a run would say `Wrote`.
+    WouldWrite,
+    /// What `--dry-run` says where a run would say `Replaced`.
+    WouldReplace,
+    /// What `--dry-run` says where a run would say `Extended`.
+    WouldExtend,
 }
 
 #[derive(Debug, Serialize)]
@@ -227,9 +236,74 @@ fn same(a: &str, b: &str) -> bool {
     a.replace("\r\n", "\n") == b.replace("\r\n", "\n")
 }
 
+/// Where a file is, however the way to it was written. The file needn't be there, but
+/// its folder has to be.
+fn place(path: &Path) -> Option<PathBuf> {
+    if let Ok(whole) = fs::canonicalize(path) {
+        return Some(whole);
+    }
+    let folder = path
+        .parent()
+        .filter(|folder| !folder.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    Some(fs::canonicalize(folder).ok()?.join(path.file_name()?))
+}
+
+/// The files that `--replace` names. Each has to be one that `init` writes whole here.
+fn named(given: &[PathBuf], module_root: &Path, crates: &[Crate]) -> Result<Vec<PathBuf>, String> {
+    if given.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut written: Vec<PathBuf> = ["MODULE.bazel", ".bazelversion", ".bazelrc"]
+        .iter()
+        .filter_map(|name| place(&module_root.join(name)))
+        .collect();
+    written.extend(
+        crates
+            .iter()
+            .filter(|one| !one.plan.rules.is_empty())
+            .filter_map(|one| place(&one.dir.join("BUILD.bazel"))),
+    );
+    let ignore = place(&module_root.join(".gitignore"));
+
+    let mut places = Vec::new();
+    for one in given {
+        // As a shell reads it, from here, or as `init` prints it, from the module's folder.
+        let meant: Vec<PathBuf> = [place(one), place(&module_root.join(one))]
+            .into_iter()
+            .flatten()
+            .collect();
+        if let Some(found) = meant.iter().find(|place| written.contains(place)) {
+            places.push(found.clone());
+        } else if meant.iter().any(|place| Some(place) == ignore.as_ref()) {
+            return Err(format!(
+                "`--replace {}`: `init` only adds lines to `.gitignore`, so there is nothing to replace",
+                one.display()
+            ));
+        } else {
+            return Err(format!(
+                "`--replace {}`: `init` doesn't write that file here. `rattleify init --dry-run` lists the files that it writes.",
+                one.display()
+            ));
+        }
+    }
+    Ok(places)
+}
+
+/// A path as it goes on a command line.
+fn argument(path: &str) -> String {
+    if path.contains(' ') {
+        format!("\"{path}\"")
+    } else {
+        path.to_string()
+    }
+}
+
 struct Writer<'a> {
     module_root: &'a Path,
     options: &'a Options,
+    /// Where the files that `--replace` names are.
+    replace: Vec<PathBuf>,
     files: Vec<File>,
     notes: Vec<String>,
 }
@@ -255,7 +329,22 @@ impl Writer<'_> {
         fs::write(path, content).map_err(|error| format!("{}: {error}", path.display()))
     }
 
-    /// Writes a file, unless one is there with other contents.
+    /// Whether a file that is there with other contents is to be replaced.
+    fn replaces(&self, path: &Path) -> bool {
+        self.options.force || place(path).is_some_and(|place| self.replace.contains(&place))
+    }
+
+    /// What a run that writes nothing says for what it would do.
+    fn told(&self, action: Action) -> Action {
+        match action {
+            Action::Wrote if self.options.dry_run => Action::WouldWrite,
+            Action::Replaced if self.options.dry_run => Action::WouldReplace,
+            Action::Extended if self.options.dry_run => Action::WouldExtend,
+            other => other,
+        }
+    }
+
+    /// Writes a file, unless one is there with other contents and isn't to be replaced.
     fn put(&mut self, path: &Path, content: String, rules: Vec<String>) -> Result<Action, String> {
         let shown = self.shown(path);
         let existing = match fs::read(path) {
@@ -266,13 +355,14 @@ impl Writer<'_> {
         let action = match &existing {
             None => Action::Wrote,
             Some(existing) if same(existing, &content) => Action::Unchanged,
-            Some(_) if self.options.force => Action::Replaced,
+            Some(_) if self.replaces(path) => Action::Replaced,
             Some(_) => Action::Kept,
         };
         let content = match (action, existing) {
             (Action::Kept, Some(existing)) => {
                 self.notes.push(format!(
-                    "`{shown}` was already there with other contents, so it was kept. `--force` replaces it."
+                    "`{shown}` was already there with other contents, so it was kept. `--replace {}` replaces it.",
+                    argument(&shown)
                 ));
                 existing
             }
@@ -282,6 +372,7 @@ impl Writer<'_> {
             }
             _ => content,
         };
+        let action = self.told(action);
         self.files.push(File {
             path: shown,
             action,
@@ -309,7 +400,7 @@ impl Writer<'_> {
         }
         self.files.push(File {
             path: self.shown(path),
-            action,
+            action: self.told(action),
             rules: Vec::new(),
             content,
         });
@@ -322,14 +413,18 @@ pub fn run(module_root: &Path, crates: &[Crate], options: &Options) -> Result<Ou
     let mut writer = Writer {
         module_root,
         options,
+        replace: named(&options.replace, module_root, crates)?,
         files: Vec::new(),
         notes: Vec::new(),
     };
-    writer.notes.extend(rattle.note);
 
     // The module's own files.
     let module = module_root.join("MODULE.bazel");
-    if writer.put(&module, module_file(&rattle.path), Vec::new())? == Action::Kept {
+    if writer.put(&module, module_file(&rattle.path), Vec::new())? != Action::Kept {
+        // The note is about the folder that was just written. A file that was kept says
+        // for itself where Rattle is.
+        writer.notes.extend(rattle.note);
+    } else {
         let names_rattle =
             fs::read_to_string(&module).is_ok_and(|text| text.contains("name = \"rattle\""));
         if !names_rattle {
@@ -367,10 +462,11 @@ pub fn run(module_root: &Path, crates: &[Crate], options: &Options) -> Result<Ou
         }
         let path = one.dir.join("BUILD.bazel");
         // Bazel reads `BUILD.bazel` before `BUILD`, so a new one would hide the other.
-        if !path.exists() && one.dir.join("BUILD").is_file() && !options.force {
+        if !path.exists() && one.dir.join("BUILD").is_file() && !writer.replaces(&path) {
             let shown = writer.shown(&one.dir.join("BUILD"));
             writer.notes.push(format!(
-                "`{shown}` is already there, and a `BUILD.bazel` beside it would hide it, so none was written. `--force` writes one."
+                "`{shown}` is already there, and a `BUILD.bazel` beside it would hide it, so none was written. `--replace {}` writes one.",
+                argument(&format!("{shown}.bazel"))
             ));
             continue;
         }
@@ -408,15 +504,15 @@ pub fn text(outcome: &Outcome) -> String {
         .map(|file| file.path.len())
         .max()
         .unwrap_or(0);
-    let action = |file: &File| match (file.action, outcome.dry_run) {
-        (Action::Wrote, false) => "wrote",
-        (Action::Wrote, true) => "would write",
-        (Action::Replaced, false) => "replaced",
-        (Action::Replaced, true) => "would replace",
-        (Action::Extended, false) => "added to",
-        (Action::Extended, true) => "would add to",
-        (Action::Kept, _) => "kept",
-        (Action::Unchanged, _) => "unchanged",
+    let action = |file: &File| match file.action {
+        Action::Wrote => "wrote",
+        Action::WouldWrite => "would write",
+        Action::Replaced => "replaced",
+        Action::WouldReplace => "would replace",
+        Action::Extended => "added to",
+        Action::WouldExtend => "would add to",
+        Action::Kept => "kept",
+        Action::Unchanged => "unchanged",
     };
     let action_width = outcome
         .files

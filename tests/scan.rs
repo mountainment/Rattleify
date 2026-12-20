@@ -174,3 +174,37 @@ fn a_folder_with_no_manifest_is_an_error() {
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("no Cargo.toml"));
 }
+
+#[test]
+fn a_reader_that_stops_early_isnt_a_failure() {
+    use std::io::Read;
+    use std::process::Stdio;
+
+    // What `rattleify scan blocked --json | head -1` does: the reader goes away, here before
+    // anything is written.
+    for (arguments, code) in [
+        (&["scan", "blocked", "--json"][..], 1),
+        (&["scan", "clean"][..], 0),
+        (&["init", "workspace", "--dry-run"][..], 0),
+        (&["rules"][..], 0),
+    ] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rattleify"))
+            .args(arguments)
+            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures"))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("rattleify runs");
+        drop(child.stdout.take());
+        let mut complaint = String::new();
+        child
+            .stderr
+            .take()
+            .unwrap()
+            .read_to_string(&mut complaint)
+            .unwrap();
+        let status = child.wait().unwrap();
+        assert_eq!(status.code(), Some(code), "{arguments:?}: {complaint}");
+        assert_eq!(complaint, "", "{arguments:?}");
+    }
+}

@@ -51,7 +51,8 @@ enum Action {
     ///
     /// Writes MODULE.bazel, .bazelversion and .bazelrc where the workspace starts, adds
     /// Bazel's outputs to .gitignore there, and writes a BUILD.bazel beside each
-    /// Cargo.toml. A file that is already there with other contents is kept.
+    /// Cargo.toml. A file that is already there with other contents is kept, unless
+    /// `--replace` names it or `--force` is given.
     ///
     /// Exits with 0 if it ran, even for a crate that a scan finds blocked, and with 2 if
     /// it couldn't.
@@ -59,7 +60,7 @@ enum Action {
         /// A folder with a Cargo.toml: a package or a workspace
         #[arg(default_value = ".")]
         path: PathBuf,
-        /// The `rattle/` folder of your checkout of anthropics/rattle [default: ../rattle/rattle, beside the module]
+        /// Your checkout of anthropics/rattle, or the `rattle/` folder in it [default: ../rattle/rattle, beside the module]
         #[arg(long, value_name = "FOLDER")]
         rattle: Option<String>,
         /// Features to turn on besides Cargo's defaults, with commas between them
@@ -71,13 +72,16 @@ enum Action {
         /// Write `proved = False`, for a first build that skips the proofs and guarantees nothing
         #[arg(long)]
         unproved: bool,
-        /// Replace files that are already there
+        /// Replace this one file if it is already there with other contents, and keep the rest. Give it once for each file
+        #[arg(long, value_name = "FILE")]
+        replace: Vec<PathBuf>,
+        /// Replace every file that is already there with other contents
         #[arg(long)]
         force: bool,
         /// Show the files, and write nothing
         #[arg(long)]
         dry_run: bool,
-        /// Print what was done as JSON
+        /// Print what was done, or with `--dry-run` what would be, as JSON
         #[arg(long)]
         json: bool,
     },
@@ -92,100 +96,108 @@ enum Action {
 }
 
 fn main() -> ExitCode {
-    match Cli::parse().command {
-        Action::Scan { path, json, all } => match scan(&path) {
-            Ok(report) => {
-                if json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&report).expect("a report is plain data")
-                    );
-                } else {
-                    print!("{}", report::text(&report, all));
-                }
-                let blocked = report
-                    .crates
-                    .iter()
-                    .any(|one| one.verdict == Verdict::Blocked);
-                ExitCode::from(u8::from(blocked))
-            }
-            Err(error) => {
-                eprintln!("rattleify: {error}");
-                ExitCode::from(2)
-            }
-        },
+    let (text, code) = match run(Cli::parse().command) {
+        Ok(done) => done,
+        Err(error) => {
+            eprintln!("rattleify: {error}");
+            return ExitCode::from(2);
+        }
+    };
+    match show(&text) {
+        Ok(()) => ExitCode::from(code),
+        Err(error) => {
+            eprintln!("rattleify: couldn't print: {error}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// Prints to standard output. A reader that stops early, as `head` does, isn't a failure:
+/// the rest just isn't printed, and the exit code is what it would have been.
+fn show(text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        other => other,
+    }
+}
+
+/// Does what was asked, and gives what to print and the exit code.
+fn run(command: Action) -> Result<(String, u8), String> {
+    match command {
+        Action::Scan { path, json, all } => {
+            let report = scan(&path)?;
+            let text = if json {
+                as_json(&report)
+            } else {
+                report::text(&report, all)
+            };
+            let blocked = report
+                .crates
+                .iter()
+                .any(|one| one.verdict == Verdict::Blocked);
+            Ok((text, u8::from(blocked)))
+        }
         Action::Init {
             path,
             rattle,
             features,
             no_default_features,
             unproved,
+            replace,
             force,
             dry_run,
             json,
         } => {
-            let arguments = InitArguments {
+            let outcome = init(&InitArguments {
                 path,
                 features,
                 default_features: !no_default_features,
                 proved: !unproved,
                 options: init::Options {
                     rattle,
+                    replace,
                     force,
                     dry_run,
                 },
+            })?;
+            let text = if json {
+                as_json(&outcome)
+            } else {
+                init::text(&outcome)
             };
-            match init(&arguments) {
-                Ok(outcome) => {
-                    if json {
-                        println!(
-                            "{}",
-                            serde_json::to_string_pretty(&outcome)
-                                .expect("an outcome is plain data")
-                        );
-                    } else {
-                        print!("{}", init::text(&outcome));
-                    }
-                    ExitCode::SUCCESS
-                }
-                Err(error) => {
-                    eprintln!("rattleify: {error}");
-                    ExitCode::from(2)
-                }
-            }
+            Ok((text, 0))
         }
         Action::Rules { id: None, json } => {
-            if json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(rules::RULES).expect("rules are plain data")
-                );
+            let text = if json {
+                as_json(rules::RULES)
             } else {
-                print!("{}", report::rule_list());
-            }
-            ExitCode::SUCCESS
+                report::rule_list()
+            };
+            Ok((text, 0))
         }
         Action::Rules { id: Some(id), json } => {
             let id = id.to_uppercase();
-            match rules::RULES.iter().find(|rule| rule.id == id) {
-                Some(rule) if json => {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(rule).expect("a rule is plain data")
-                    );
-                    ExitCode::SUCCESS
-                }
-                Some(rule) => {
-                    print!("{}", report::rule_detail(rule));
-                    ExitCode::SUCCESS
-                }
-                None => {
-                    eprintln!("rattleify: no rule `{id}`. `rattleify rules` lists them.");
-                    ExitCode::from(2)
-                }
-            }
+            let rule = rules::RULES
+                .iter()
+                .find(|rule| rule.id == id)
+                .ok_or_else(|| format!("no rule `{id}`. `rattleify rules` lists them."))?;
+            let text = if json {
+                as_json(rule)
+            } else {
+                report::rule_detail(rule)
+            };
+            Ok((text, 0))
         }
     }
+}
+
+/// Plain data as JSON, with the end of its last line.
+fn as_json<T: serde::Serialize + ?Sized>(value: &T) -> String {
+    let mut text = serde_json::to_string_pretty(value).expect("plain data");
+    text.push('\n');
+    text
 }
 
 /// A package's report, and what `init` needs besides.

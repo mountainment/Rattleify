@@ -76,15 +76,23 @@ blocked_crate (edition 2021) in blocked
 
 ### Verdicts and exit codes
 
-| Verdict | Meaning | Exit code |
-|---|---|---|
-| `BLOCKED` | Something in the crate can't be built by Rattle as it is. | 1 |
-| `NEEDS WORK` | No blocker was found, but there are dependencies to bring in, settings to add or code to review. | 0 |
-| `NO KNOWN BLOCKERS` | Nothing was found. | 0 |
+| Verdict | In `--json` | Meaning | Exit code |
+|---|---|---|---|
+| `BLOCKED` | `blocked` | Something in the crate can't be built by Rattle as it is. | 1 |
+| `NEEDS WORK` | `needs-work` | No blocker was found, but there are dependencies to bring in, settings to add or code to review. | 0 |
+| `NO KNOWN BLOCKERS` | `no-known-blockers` | Nothing was found. | 0 |
 
-Exit code 2 means the scan couldn't run, for example because there is no `Cargo.toml`.
+Exit code 2 means the scan couldn't run, for example because there is no `Cargo.toml`. For a workspace, the exit code is 1 if any of its crates is `BLOCKED`.
 
 A finding marked `[tests only]` or `[only with feature = ".."]` doesn't make a crate `BLOCKED`, since the crate builds without it.
+
+A crate goes by the name that Rust code uses for it, so the package `my-crate` is reported as `my_crate`. A target can have a name of its own, as a binary often does.
+
+### For scripts and agents
+
+`--json` prints the whole report. Each entry of `crates` has the crate's `name`, its `verdict` and its `findings`. A finding has its `rule`, `severity` and `message`, the `file`, `line` and `column` where it has them, `test_only`, and `when` if it depends on a condition such as a feature. The JSON always lists every place, as `--all` does.
+
+Output can be cut short, as in `rattleify scan . --json | head`. The exit code is the same either way.
 
 ### What it checks
 
@@ -107,10 +115,13 @@ The scan follows `mod` declarations from each target's root, as rustc does. It l
 ```sh
 rattleify init path/to/crate --dry-run             # show the files, and write nothing
 rattleify init path/to/crate                       # write them
-rattleify init . --rattle ~/code/rattle/rattle     # say where your checkout of Rattle is
+rattleify init . --rattle ~/code/rattle            # say where your checkout of Rattle is
 rattleify init . --features cli,json               # turn on features besides Cargo's defaults
 rattleify init . --unproved                        # a first build that skips the proofs
+rattleify init . --replace crates/app/BUILD.bazel  # write one file again, and keep the rest
 ```
+
+`--rattle` takes the folder of your checkout of anthropics/rattle, or the `rattle/` folder inside it. Without it, `init` expects a checkout named `rattle` beside the module's folder.
 
 ```text
 Bazel module in shop
@@ -178,14 +189,14 @@ It takes each setting from the manifest and the code:
 
 ### What it leaves to you
 
-- **Nothing is overwritten.** A file that is already there with other contents is kept, and `init` says so. `--force` replaces it. Running `init` twice changes nothing.
+- **Nothing is overwritten.** A file that is already there with other contents is kept, and `init` says so. `--replace FILE` replaces that one file, named as `init` prints it or as your shell would. `--force` replaces every such file, your own edits included. Running `init` twice changes nothing.
 - **Blockers stay blockers.** `init` writes the files for a crate that a scan finds `BLOCKED`, and tells you. The build fails until the scan is clean.
 - **Dependencies from crates.io have no label.** Each one has to become a Rattle crate of its own, or stay in Rust behind an `extern "Rust"` block and `rust_deps`.
 - **A binary may get another name.** A package's library and binary share a name in Cargo. Two Bazel rules can't, so the binary becomes `NAME_bin`.
 - **`tests/`, `benches/` and `examples/` get no rules.** Only `#[test]` functions inside the crate do.
 - **Foreign code needs more.** A crate with `extern` blocks needs `cc_deps` or `rust_deps`, and `init` only reminds you.
 
-`init` exits with 0 if it ran, and with 2 if it couldn't. `--json` prints each file with what was done to it.
+`init` exits with 0 if it ran, and with 2 if it couldn't. `--json` prints each file with what was done to it: `wrote`, `replaced`, `extended`, `kept` or `unchanged`. With `--dry-run` nothing is done, and the first three read `would-write`, `would-replace` and `would-extend`.
 
 ## What rattleify can't see
 

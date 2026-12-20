@@ -100,7 +100,7 @@ fn a_dry_run_shows_the_files_and_writes_none() {
         ".gitignore",
         "BUILD.bazel",
     ] {
-        assert_eq!(file(&outcome, path)["action"], "wrote", "{path}");
+        assert_eq!(file(&outcome, path)["action"], "would-write", "{path}");
         assert!(
             !Path::new(FIXTURES).join("blocked").join(path).exists(),
             "{path} was written"
@@ -186,7 +186,7 @@ fn a_workspace_is_one_module() {
         "crates/second/BUILD.bazel",
         "crates/third/BUILD.bazel",
     ] {
-        assert_eq!(file(&outcome, path)["action"], "wrote", "{path}");
+        assert_eq!(file(&outcome, path)["action"], "would-write", "{path}");
     }
     assert_eq!(
         content(&outcome, "crates/second/BUILD.bazel"),
@@ -327,6 +327,17 @@ fn files_are_written_once_and_never_overwritten_unasked() {
     let project = folder.join("project");
     fs::write(project.join(".gitignore"), "/target").unwrap();
 
+    // A dry run says what it would do, and does none of it.
+    let outcome = init_in(&project, &[".", "--dry-run"]);
+    assert_eq!(outcome["dry_run"], true);
+    assert_eq!(file(&outcome, "MODULE.bazel")["action"], "would-write");
+    assert_eq!(file(&outcome, ".gitignore")["action"], "would-extend");
+    assert!(!project.join("MODULE.bazel").exists());
+    assert_eq!(
+        fs::read_to_string(project.join(".gitignore")).unwrap(),
+        "/target"
+    );
+
     // The first run writes everything, and finds Rattle beside the project.
     let outcome = init_in(&project, &["."]);
     assert_eq!(outcome["dry_run"], false);
@@ -372,6 +383,7 @@ fn files_are_written_once_and_never_overwritten_unasked() {
     );
     assert_eq!(fs::read_to_string(&edited).unwrap(), "# mine\n");
     assert!(notes(&outcome).contains("`crates/second/BUILD.bazel` was already there"));
+    assert!(notes(&outcome).contains("`--replace crates/second/BUILD.bazel` replaces it"));
 
     let outcome = init_in(&project, &[".", "--force"]);
     assert_eq!(
@@ -427,7 +439,139 @@ fn a_build_file_without_the_extension_isnt_hidden() {
     let outcome = init_in(&project, &["."]);
     assert!(!project.join("crates/first/BUILD.bazel").exists());
     assert!(notes(&outcome).contains("`crates/first/BUILD` is already there"));
+    assert!(notes(&outcome).contains("`--replace crates/first/BUILD.bazel` writes one"));
     assert!(project.join("crates/second/BUILD.bazel").exists());
+
+    // Naming the file asks for it.
+    let outcome = init_in(&project, &[".", "--replace", "crates/first/BUILD.bazel"]);
+    assert_eq!(
+        file(&outcome, "crates/first/BUILD.bazel")["action"],
+        "wrote"
+    );
+    assert!(project.join("crates/first/BUILD.bazel").exists());
+}
+
+#[test]
+fn a_module_that_was_kept_isnt_described_as_the_one_that_init_writes() {
+    let folder = sandbox("init-kept-module");
+    let project = folder.join("project");
+    fs::remove_dir_all(folder.join("rattle")).unwrap();
+
+    // Rattle isn't beside the project, and `init` says where its files look for it.
+    let outcome = init_in(&project, &["."]);
+    assert!(
+        notes(&outcome).contains("look for Rattle's `rattle/` folder at `../rattle/rattle`"),
+        "{}",
+        notes(&outcome)
+    );
+
+    // Once `MODULE.bazel` names another place by hand and is kept, that isn't true of it.
+    let module = project.join("MODULE.bazel");
+    let mine = fs::read_to_string(&module)
+        .unwrap()
+        .replace("../rattle/rattle", "/opt/rattle/rattle");
+    fs::write(&module, &mine).unwrap();
+    let outcome = init_in(&project, &["."]);
+    assert_eq!(file(&outcome, "MODULE.bazel")["action"], "kept");
+    assert!(
+        !notes(&outcome).contains("../rattle/rattle"),
+        "{}",
+        notes(&outcome)
+    );
+    assert!(notes(&outcome).contains("`MODULE.bazel` was already there"));
+}
+
+#[test]
+fn one_file_can_be_replaced_and_the_rest_kept() {
+    let folder = sandbox("init-replace");
+    let project = folder.join("project");
+    init_in(&project, &["."]);
+    let damaged = project.join("crates/second/BUILD.bazel");
+    let generated = fs::read_to_string(&damaged).unwrap();
+
+    // Someone points the module at their own Rattle by hand, and a build file gets damaged.
+    let module = project.join("MODULE.bazel");
+    let mine = fs::read_to_string(&module)
+        .unwrap()
+        .replace("../rattle/rattle", "/opt/rattle/rattle");
+    fs::write(&module, &mine).unwrap();
+    fs::write(&damaged, "rattle_libary(\n").unwrap();
+
+    // A dry run says what would happen, and does none of it.
+    let named = ["--replace", "crates/second/BUILD.bazel"];
+    let outcome = init_in(&project, &[".", named[0], named[1], "--dry-run"]);
+    assert_eq!(
+        file(&outcome, "crates/second/BUILD.bazel")["action"],
+        "would-replace"
+    );
+    assert_eq!(file(&outcome, "MODULE.bazel")["action"], "kept");
+    assert_eq!(fs::read_to_string(&damaged).unwrap(), "rattle_libary(\n");
+
+    // The file is named as `init` prints it, from the module's folder, wherever the
+    // command runs.
+    let outcome = init_in(&folder, &["project", named[0], named[1]]);
+    assert_eq!(
+        file(&outcome, "crates/second/BUILD.bazel")["action"],
+        "replaced"
+    );
+    assert_eq!(file(&outcome, "MODULE.bazel")["action"], "kept");
+    assert_eq!(fs::read_to_string(&damaged).unwrap(), generated);
+    assert_eq!(fs::read_to_string(&module).unwrap(), mine);
+    assert!(
+        notes(&outcome).contains("`--replace MODULE.bazel` replaces it"),
+        "{}",
+        notes(&outcome)
+    );
+
+    // Or as a shell completes it, from where the command runs. More than one can be named.
+    fs::write(&damaged, "rattle_libary(\n").unwrap();
+    let outcome = init_in(
+        &folder,
+        &[
+            "project",
+            "--replace",
+            "project/crates/second/BUILD.bazel",
+            "--replace",
+            "project/.bazelversion",
+        ],
+    );
+    assert_eq!(
+        file(&outcome, "crates/second/BUILD.bazel")["action"],
+        "replaced"
+    );
+    assert_eq!(file(&outcome, ".bazelversion")["action"], "unchanged");
+    assert_eq!(fs::read_to_string(&damaged).unwrap(), generated);
+    assert_eq!(fs::read_to_string(&module).unwrap(), mine);
+
+    // A file that `init` doesn't write whole is a mistake, and then nothing is written.
+    fs::write(&damaged, "rattle_libary(\n").unwrap();
+    for (name, complaint) in [
+        ("crates/second/Cargo.toml", "doesn't write that file"),
+        ("nowhere/BUILD.bazel", "doesn't write that file"),
+        (".gitignore", "only adds lines"),
+    ] {
+        let output = run_in(
+            &project,
+            &["init", ".", named[0], named[1], "--replace", name],
+        );
+        let complaints = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{name}");
+        assert!(complaints.contains(complaint), "{name}: {complaints}");
+        assert_eq!(
+            fs::read_to_string(&damaged).unwrap(),
+            "rattle_libary(\n",
+            "{name}"
+        );
+    }
+
+    // `--force` still replaces everything, hand edits too.
+    let outcome = init_in(&project, &[".", "--force"]);
+    assert_eq!(file(&outcome, "MODULE.bazel")["action"], "replaced");
+    assert_eq!(
+        file(&outcome, "crates/second/BUILD.bazel")["action"],
+        "replaced"
+    );
+    assert_ne!(fs::read_to_string(&module).unwrap(), mine);
 }
 
 #[test]
