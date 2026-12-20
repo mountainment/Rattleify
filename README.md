@@ -124,6 +124,7 @@ Dependencies that a build for x86-64 Linux needs: 32 crates
 - **It needs a `Cargo.lock`.** Cargo would otherwise write one into your folder, and a scan writes nothing. `cargo generate-lockfile` makes one.
 - **It scans what a build needs.** That leaves out what only tests or build scripts need, and everything below a procedural macro, which Rattle can't build anyway.
 - **A blocked dependency makes the exit code 1.** The crate's own verdict stays what its own code earns.
+- **Of a [port](#ports-made-with-rust-anything), it follows the logic alone.** Rattle builds a port's logic and Cargo its bindings, so only the outside crates that the logic names are read, and what they need in turn. The report lists what it left out: the crates that only the bindings use, such as `napi`, and the ones that a [stand-in](#stand-ins-for-serde_json-and-serde) replaces. `--whole` follows them all.
 
 `rattleify scan <folder>` gives the full report for one dependency. `--all` and `--json` list each one's folder.
 
@@ -131,11 +132,13 @@ Dependencies that a build for x86-64 Linux needs: 32 crates
 
 `--json` prints the whole report. Each entry of `crates` has the crate's `name`, its `verdict` and its `findings`. A [port](#ports-made-with-rust-anything) also has a `port` object: its `language`, `original` and `bridge`, the `modules`, `files` and `lines` of its logic, the `outside_crates` that the logic names (each with `stand_in` if rattleify writes one for it), the `shared_types` that it takes from `src/lib.rs`, the verdict on its `bindings`, and its `recording` with the number of `cases`, how many are `replayed` in how many `tests`, and why the others are `skipped`. A finding has its `rule`, `severity` and `message`, the `file`, `line` and `column` where it has them, `test_only`, and `when` if it depends on a condition such as a feature. The JSON always lists every place, as `--all` does.
 
-With `--deps` the report also has a `dependency_tree`. It has the counts `blocked`, `needs_work` and `no_known_blockers`, and its `crates`. Each of those has its `name`, `version`, `source` and `verdict`, its `blockers` (each `rule` with the number of `places` and the `first` one), the chain of crates that it is `needed_by`, and the `path` of its source.
+With `--deps` the report also has a `dependency_tree`. It has the counts `blocked`, `needs_work` and `no_known_blockers`, and its `crates`. Each of those has its `name`, `version`, `source` and `verdict`, its `blockers` (each `rule` with the number of `places` and the `first` one), the chain of crates that it is `needed_by`, and the `path` of its source. For a port, `left_out` has the crates that weren't followed, each with its `name`, the `port` that depends on it, and `why`: `bindings-only` or `stand-in`.
 
 Output can be cut short, as in `rattleify scan . --json | head`. The exit code is the same either way.
 
 The repository has an [Agent Skill](skills/rattleify/SKILL.md) that teaches an agent to use all of this. To install it, copy the `skills/rattleify` folder into `~/.claude/skills/`, or into a project's `.claude/skills/`.
+
+For code that isn't Rust, the skill sends the agent to [Rust Anything's own skill](https://github.com/erkamyaman/rust-anything/blob/main/docs/install.md#agents) for the port, after it has added rattleify's [port rules](#rules-for-whoever-writes-the-port), and takes over again when the port passes Rust Anything's gate. That skill and its command-line tool are installed separately.
 
 ### What it checks
 
@@ -325,7 +328,7 @@ The port's source isn't changed. Cargo builds it against the real crates, and Ra
 - **Proofs follow the port.** A proved crate can't depend on one that isn't, so the stand-ins are built with proofs unless you pass `--unproved`.
 - **`init` owns those folders.** It writes their files again on each run, so don't edit them there. `--no-stand-ins` writes none, and the crate is then yours to bring in.
 
-Any other outside crate is still yours to bring in (R702).
+Any other outside crate is still yours to bring in (R702). `rattleify scan <port> --deps` reads those crates and the ones below them, and says which of them Rattle couldn't build.
 
 ### Joining a port of C under a C program
 
