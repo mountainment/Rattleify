@@ -1,12 +1,16 @@
 [package]
 name = "rattleify"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
-description = "Check how ready a Rust crate is for Rattle, Anthropic's verified Rust-like language. Unofficial."
+rust-version = "1.88"
+description = "Check how ready a Rust crate is for Rattle, Anthropic's verified Rust-like language, and set up its build. Unofficial."
 readme = "README.md"
+repository = "https://github.com/mountainment/Rattleify"
 license = "Apache-2.0"
 keywords = ["rattle", "verification", "porting", "lint"]
 categories = ["command-line-utilities", "development-tools"]
+# The tests need the crates in `tests/fixtures`, which Cargo leaves out of a package.
+exclude = [".github/", "tests/"]
 
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }

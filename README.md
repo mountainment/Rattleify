@@ -6,7 +6,7 @@ Unofficial. Not affiliated with or endorsed by Anthropic.
 
 [Rattle](https://github.com/anthropics/rattle) is Anthropic's Rust-like language for verified programs. Its Rust dialect builds ordinary `.rs` files and can prove them memory safe, but it doesn't accept all of Rust, and it builds with Bazel instead of Cargo.
 
-- **`rattleify scan`** reads a crate and tells you what stands in the way, before you install anything.
+- **`rattleify scan`** reads a crate and tells you what stands in the way, before you install anything. With `--deps` it reads the crates that it depends on as well.
 - **`rattleify init`** writes the Bazel files that the crate needs to build with Rattle.
 
 Both need only a Rust toolchain. They don't need Rattle, Bazel or Linux, and they never run your code.
@@ -22,10 +22,10 @@ Rattle itself is a research preview that Anthropic doesn't maintain. Don't use i
 ## Install
 
 ```sh
-git clone <this repository>
-cd rattleify
-cargo install --path .
+cargo install --git https://github.com/mountainment/Rattleify
 ```
+
+It needs Rust 1.88 or later. In a clone of this repository, `cargo install --path .` does the same.
 
 ## Scan a crate
 
@@ -33,6 +33,7 @@ cargo install --path .
 rattleify scan path/to/crate      # a package, or a workspace
 rattleify scan . --all            # list every place, not the first five per rule
 rattleify scan . --json           # the same report, for scripts and agents
+rattleify scan . --deps           # scan the crates that it depends on as well
 rattleify rules                   # list the rules
 rattleify rules R115              # explain one, with a link to Rattle's docs
 ```
@@ -82,24 +83,58 @@ blocked_crate (edition 2021) in blocked
 | `NEEDS WORK` | `needs-work` | No blocker was found, but there are dependencies to bring in, settings to add or code to review. | 0 |
 | `NO KNOWN BLOCKERS` | `no-known-blockers` | Nothing was found. | 0 |
 
-Exit code 2 means the scan couldn't run, for example because there is no `Cargo.toml`. For a workspace, the exit code is 1 if any of its crates is `BLOCKED`.
+Exit code 2 means the scan couldn't run, for example because there is no `Cargo.toml`. For a workspace, the exit code is 1 if any of its crates is `BLOCKED`. With `--deps`, it is 1 if a dependency is `BLOCKED` too.
 
 A finding marked `[tests only]` or `[only with feature = ".."]` doesn't make a crate `BLOCKED`, since the crate builds without it.
 
 A crate goes by the name that Rust code uses for it, so the package `my-crate` is reported as `my_crate`. A target can have a name of its own, as a binary often does.
 
+### Dependencies
+
+Rattle has no package manager, so every dependency has to be brought in by hand, and a dependency that Rattle can't build stops your crate. A plain scan judges each direct dependency by a built-in list of well-known crates. `--deps` reads the dependencies themselves, however deep:
+
+```sh
+rattleify scan . --deps
+```
+
+```text
+Dependencies that a build for x86-64 Linux needs: 32 crates
+  BLOCKED            9
+  NEEDS WORK         23
+  NO KNOWN BLOCKERS  0
+
+  hashbrown 0.17.2  BLOCKED  (needed by rattleify > toml > indexmap)
+    R115  Iterator overrides a method that can't be overridden  (24 places)
+          src/map.rs:2318:8  `fn fold` in an `impl Iterator`
+    in ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.17.2
+  ...
+  Need work, with no blocker found
+    anstream 1.0.1, anstyle 1.0.15, clap 4.6.10, itoa 1.0.19, ...
+```
+
+- **It asks Cargo.** `cargo metadata` gives the crates that Cargo resolves for x86-64 Linux, so `--deps` needs Cargo, and Cargo downloads the ones that it doesn't have yet.
+- **It needs a `Cargo.lock`.** Cargo would otherwise write one into your folder, and a scan writes nothing. `cargo generate-lockfile` makes one.
+- **It scans what a build needs.** That leaves out what only tests or build scripts need, and everything below a procedural macro, which Rattle can't build anyway.
+- **A blocked dependency makes the exit code 1.** The crate's own verdict stays what its own code earns.
+
+`rattleify scan <folder>` gives the full report for one dependency. `--all` and `--json` list each one's folder.
+
 ### For scripts and agents
 
 `--json` prints the whole report. Each entry of `crates` has the crate's `name`, its `verdict` and its `findings`. A finding has its `rule`, `severity` and `message`, the `file`, `line` and `column` where it has them, `test_only`, and `when` if it depends on a condition such as a feature. The JSON always lists every place, as `--all` does.
 
+With `--deps` the report also has a `dependency_tree`. It has the counts `blocked`, `needs_work` and `no_known_blockers`, and its `crates`. Each of those has its `name`, `version`, `source` and `verdict`, its `blockers` (each `rule` with the number of `places` and the `first` one), the chain of crates that it is `needed_by`, and the `path` of its source.
+
 Output can be cut short, as in `rattleify scan . --json | head`. The exit code is the same either way.
+
+The repository has an [Agent Skill](skills/rattleify/SKILL.md) that teaches an agent to use all of this. To install it, copy the `skills/rattleify` folder into `~/.claude/skills/`, or into a project's `.claude/skills/`.
 
 ### What it checks
 
 | Rules | About |
 |---|---|
-| R001 to R012 | The package: procedural macro crates, build scripts, dependencies, edition, features, targets |
-| R101 to R116 | Language features that Rattle lacks or refuses |
+| R001 to R014 | The package: procedural macro crates, build scripts, dependencies, edition, features, targets |
+| R101 to R117 | Language features that Rattle lacks or refuses |
 | R201 to R205 | Parts of `std` that Rattle's library lacks |
 | R301 to R304 | Code that builds but runs differently |
 | R401 to R404 | Code that needs proof work, or can't get a verdict |
@@ -109,6 +144,8 @@ Output can be cut short, as in `rattleify scan . --json | head`. The exit code i
 Every rule states one fact from Rattle's own documentation and links to it. The rules were read from [anthropics/rattle at commit `3237c14`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) (17 December 2026). Rattle will change, and this list has to follow it.
 
 The scan follows `mod` declarations from each target's root, as rustc does. It leaves out whatever a `cfg` erases on Rattle's only target, x86-64 Linux, so code for Windows, macOS or a `target_feature` isn't reported.
+
+Rattle never runs a build script, so the scan reads `build.rs` to see what the crate loses without it. A script that only sets `cfg` flags doesn't block the crate, since the code is whole with each flag off (R013). One that builds or links foreign code, or writes code that the crate includes, does (R002).
 
 ## Set up the build
 
@@ -204,7 +241,9 @@ It reads syntax. It knows no types and runs no compiler, so **passing a scan doe
 
 - **Rattle's finer limits.** The Rust dialect's README lists about a hundred cases that depend on types, such as some moves out of a `Box` and some trait lookups. None of them is checked.
 - **Method lookup.** Rattle can pick another method than rustc does, with no warning. Only a build shows that.
-- **Dependencies.** A dependency is sorted by a built-in list of well-known crates. A crate that isn't on the list counts as plain, even if it uses a procedural macro or calls C. Scan a dependency's source to be sure.
+- **Dependencies, without `--deps`.** A dependency is then sorted by a built-in list of well-known crates. A crate that isn't on the list counts as plain, even if it uses a procedural macro or calls C. `--deps` scans its source instead.
+- **Which features a dependency gets.** Each dependency is scanned as any crate is, with its features left open. So what stands under a feature of a dependency doesn't count as a blocker, even if your crate turns that feature on.
+- **What a build script does when it runs.** Only its text and its build dependencies are read. A script that prints its lines for Cargo through a helper of its own can't be judged, and counts as a blocker.
 - **Function-like procedural macros.** `sqlx::query!(..)` looks like any `macro_rules!` call. Only derives and attributes are recognized.
 - **Code that a macro writes.** Arguments that parse as expressions are checked. Anything else in a macro is checked token by token, which finds less.
 - **The standard library.** Only the gaps that Rattle's docs name are checked. Its library lacks other, rarer methods too.
@@ -230,7 +269,9 @@ cargo test       # unit tests, and the built binary on the crates in tests/fixtu
 cargo clippy --all-targets -- -D warnings
 ```
 
-To add a scan rule, give it an entry in `src/rules.rs` that cites Rattle's docs, report it from `src/source.rs` or `src/manifest.rs`, and add a case to the tests. The Bazel rules that `scan` shows and `init` writes both come from `src/bazel.rs`.
+To add a scan rule, give it an entry in `src/rules.rs` that cites Rattle's docs, report it from `src/source.rs`, `src/manifest.rs` or `src/build_script.rs`, and add a case to the tests. The Bazel rules that `scan` shows and `init` writes both come from `src/bazel.rs`.
+
+GitHub runs the tests on Linux and Windows for every push, with the newest stable Rust and with the oldest that `Cargo.toml` allows. The workflows are in `.github/workflows`.
 
 ## License
 

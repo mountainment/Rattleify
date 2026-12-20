@@ -26,7 +26,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Use the newest stable Rust
         run: rustup update stable --no-self-update && rustup default stable
       - name: Run the tests
@@ -45,7 +45,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Use the newest stable Rust
         run: rustup update stable --no-self-update && rustup default stable && rustup component add rustfmt clippy
       - name: Check the formatting
@@ -59,3 +59,25 @@ jobs:
         run: |
           text=$(grep -v -E '^\s*(Compiling|Checking|Downloaded|Downloading) ' clippy.log 2>/dev/null | tail -n 80 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
           echo "::error title=Format or Clippy failed::$text"
+
+  oldest:
+    name: Oldest supported Rust
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Use the Rust version that Cargo.toml names
+        shell: bash
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          echo "version=$version" >> "$GITHUB_ENV"
+          rustup toolchain install "$version" --profile minimal --no-self-update
+      - name: Build and test with it
+        shell: bash
+        run: cargo "+$version" test --locked 2>&1 | tee oldest.log
+      - name: Show what failed
+        if: failure()
+        shell: bash
+        run: |
+          text=$(grep -v -E '^\s*(Compiling|Downloaded|Downloading) ' oldest.log 2>/dev/null | tail -n 60 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::error title=Rust ${version} can't build or test this::$text"
