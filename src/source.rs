@@ -743,7 +743,13 @@ impl Checker<'_> {
             self.report("R110", "`extern \"system\"` block", block.abi.span());
         }
         if has(&flatten(&block.attrs), "link") {
-            self.report("R112", "`#[link]` on an `extern` block", block.abi.span());
+            // The attribute's own line, which is where Rattle puts its error.
+            let span = block
+                .attrs
+                .iter()
+                .find(|attribute| attribute.path().is_ident("link"))
+                .map_or_else(|| block.abi.span(), |attribute| attribute.span());
+            self.report("R112", "`#[link]` on an `extern` block", span);
         }
         let mut functions = 0;
         for item in &block.items {
@@ -889,8 +895,15 @@ impl Checker<'_> {
                 flatten_use(&node.tree, &mut Vec::new(), &mut paths);
                 for (segments, span) in paths {
                     let text = segments.join("::");
+                    let last = segments.last().map_or("", String::as_str);
                     if is_arch(&segments) {
-                        self.report("R106", format!("`use {text}`"), span);
+                        // The module's macros are inline assembly, and the rest of it
+                        // is the intrinsics.
+                        let rule = match last {
+                            "asm" | "global_asm" | "naked_asm" => "R105",
+                            _ => "R106",
+                        };
+                        self.report(rule, format!("`use {text}`"), span);
                     } else if has_pair(&segments, "process", "Command") {
                         self.report("R201", format!("`use {text}`"), span);
                     }
@@ -1303,6 +1316,11 @@ mod tests {
             ["R401", "R105"]
         );
         assert_eq!(rules("use std::arch::x86_64::*;"), ["R106"]);
+        assert_eq!(rules("use std::arch::asm;"), ["R105"]);
+        assert_eq!(
+            rules("use core::arch::{global_asm, x86_64::_mm_pause};"),
+            ["R105", "R106"]
+        );
         assert_eq!(
             rules("const DATA: &[u8] = include_bytes!(\"data.bin\");"),
             ["R107"]
@@ -1398,6 +1416,11 @@ mod tests {
             rules("#[link(name = \"z\")] extern \"C\" { static VERSION: u32; }"),
             ["R112", "R111", "R402"]
         );
+        // Each is reported where Rattle's own error is: the attribute, and the block.
+        let found =
+            check("#[link(name = \"z\")]\nextern \"C\" {\n    fn zlibVersion() -> *const u8;\n}").0;
+        let lines: Vec<_> = found.iter().map(|one| (one.rule, one.line)).collect();
+        assert_eq!(lines, [("R112", Some(1)), ("R402", Some(2))]);
         assert_eq!(
             rules("extern \"system\" { fn GetTickCount() -> u32; }"),
             ["R110", "R402"]

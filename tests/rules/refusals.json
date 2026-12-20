@@ -1,0 +1,773 @@
+[
+ {
+  "case": "r001_proc_macro",
+  "rule": "R001",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "nothing named `proc_macro` is in scope",
+    "file": "src/lib.rs",
+    "line": 1
+   },
+   {
+    "message": "unknown attribute",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R001",
+    "file": "Cargo.toml",
+    "line": null
+   }
+  ]
+ },
+ {
+  "case": "r007_library_name",
+  "rule": "R007",
+  "build": "plain",
+  "step": "analysis",
+  "errors": [
+   {
+    "message": "@@rattle+//library/heap:heap and @@//plain/r007_library_name:heap.tests are both crates named `heap`, so rename one"
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R007",
+    "file": "Cargo.toml",
+    "line": null
+   }
+  ]
+ },
+ {
+  "case": "r009_features",
+  "rule": "R009",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "nothing named `speed` is in scope",
+    "file": "src/lib.rs",
+    "line": 7
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R009",
+    "file": "Cargo.toml",
+    "line": null
+   }
+  ]
+ },
+ {
+  "case": "r011_root",
+  "rule": "R011",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "can't read plain/r011_root/src/lib.rt: No such file or directory (os error 2)"
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R011",
+    "file": "src/engine.rs",
+    "line": null
+   }
+  ]
+ },
+ {
+  "case": "r101_static_mut",
+  "rule": "R101",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "not supported yet: `static mut`",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R101",
+    "file": "src/lib.rs",
+    "line": 1
+   },
+   {
+    "rule": "R401",
+    "file": "src/lib.rs",
+    "line": 4
+   }
+  ]
+ },
+ {
+  "case": "r102_union",
+  "rule": "R102",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "unions aren't supported yet",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R102",
+    "file": "src/lib.rs",
+    "line": 1
+   },
+   {
+    "rule": "R401",
+    "file": "src/lib.rs",
+    "line": 8
+   }
+  ]
+ },
+ {
+  "case": "r103_packed",
+  "rule": "R103",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "not supported yet: a `repr` other than a struct's `C`, `transparent` or `align`, or an enum's integer type of up to 64 bits",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R103",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ]
+ },
+ {
+  "case": "r104_repr_c_enum",
+  "rule": "R104",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "not supported yet: a `repr` other than a struct's `C`, `transparent` or `align`, or an enum's integer type of up to 64 bits",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R104",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ]
+ },
+ {
+  "case": "r105_asm",
+  "rule": "R105",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "nothing named `arch` is in scope",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R105",
+    "file": "src/lib.rs",
+    "line": 1
+   },
+   {
+    "rule": "R105",
+    "file": "src/lib.rs",
+    "line": 5
+   },
+   {
+    "rule": "R401",
+    "file": "src/lib.rs",
+    "line": 4
+   }
+  ]
+ },
+ {
+  "case": "r106_core_arch",
+  "rule": "R106",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "nothing named `arch` is in scope",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R106",
+    "file": "src/lib.rs",
+    "line": 1
+   },
+   {
+    "rule": "R106",
+    "file": "src/lib.rs",
+    "line": 1
+   },
+   {
+    "rule": "R401",
+    "file": "src/lib.rs",
+    "line": 4
+   }
+  ]
+ },
+ {
+  "case": "r107_include_bytes",
+  "rule": "R107",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "no macro named `include_bytes` is in scope",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R107",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ]
+ },
+ {
+  "case": "r108_derive",
+  "rule": "R108",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "nothing named `serde` is in scope",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R108",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ]
+ },
+ {
+  "case": "r109_attribute",
+  "rule": "R109",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "expected `]`",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R109",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ]
+ },
+ {
+  "case": "r110_extern_system",
+  "rule": "R110",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "not supported yet: an `extern fn` whose ABI isn't \"C\"",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R110",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ]
+ },
+ {
+  "case": "r111_extern_static",
+  "rule": "R111",
+  "build": "plain",
+  "step": "object",
+  "errors": [
+   {
+    "message": "not supported yet: statics in `extern` blocks",
+    "file": "src/lib.rs",
+    "line": 2
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R111",
+    "file": "src/lib.rs",
+    "line": 2
+   },
+   {
+    "rule": "R401",
+    "file": "src/lib.rs",
+    "line": 6
+   },
+   {
+    "rule": "R402",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ]
+ },
+ {
+  "case": "r112_link",
+  "rule": "R112",
+  "build": "plain",
+  "step": "object",
+  "errors": [
+   {
+    "message": "unknown attribute",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R112",
+    "file": "src/lib.rs",
+    "line": 1
+   },
+   {
+    "rule": "R401",
+    "file": "src/lib.rs",
+    "line": 7
+   },
+   {
+    "rule": "R402",
+    "file": "src/lib.rs",
+    "line": 2
+   }
+  ]
+ },
+ {
+  "case": "r113_global_allocator",
+  "rule": "R113",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "nothing named `GlobalAlloc` is in scope",
+    "file": "src/lib.rs",
+    "line": 1
+   },
+   {
+    "message": "nothing named `System` is in scope",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R113",
+    "file": "src/lib.rs",
+    "line": 5
+   },
+   {
+    "rule": "R113",
+    "file": "src/lib.rs",
+    "line": 16
+   },
+   {
+    "rule": "R401",
+    "file": "src/lib.rs",
+    "line": 5
+   },
+   {
+    "rule": "R401",
+    "file": "src/lib.rs",
+    "line": 6
+   },
+   {
+    "rule": "R401",
+    "file": "src/lib.rs",
+    "line": 7
+   },
+   {
+    "rule": "R401",
+    "file": "src/lib.rs",
+    "line": 10
+   },
+   {
+    "rule": "R401",
+    "file": "src/lib.rs",
+    "line": 11
+   }
+  ]
+ },
+ {
+  "case": "r114_read_volatile",
+  "rule": "R114",
+  "build": "plain",
+  "step": "object",
+  "errors": [
+   {
+    "message": "nothing named `read_volatile` is in scope",
+    "file": "src/lib.rs",
+    "line": 2
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R114",
+    "file": "src/lib.rs",
+    "line": 2
+   },
+   {
+    "rule": "R401",
+    "file": "src/lib.rs",
+    "line": 2
+   }
+  ]
+ },
+ {
+  "case": "r115_iterator_fold",
+  "rule": "R115",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own",
+    "file": "src/lib.rs",
+    "line": 15
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R115",
+    "file": "src/lib.rs",
+    "line": 15
+   }
+  ]
+ },
+ {
+  "case": "r116_expr_2021",
+  "rule": "R116",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "these rules are malformed, or have an unsupported fragment",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R116",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ]
+ },
+ {
+  "case": "r117_raw_name",
+  "rule": "R117",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "`r#` can't come before this word; it is for keywords such as `type`",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R117",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ]
+ },
+ {
+  "case": "r201_command",
+  "rule": "R201",
+  "build": "plain",
+  "step": "object",
+  "errors": [
+   {
+    "message": "nothing named `Command` is in scope",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R201",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ]
+ },
+ {
+  "case": "r202_set_var",
+  "rule": "R202",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "nothing named `set_var` is in scope",
+    "file": "src/lib.rs",
+    "line": 2
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R202",
+    "file": "src/lib.rs",
+    "line": 2
+   },
+   {
+    "rule": "R401",
+    "file": "src/lib.rs",
+    "line": 2
+   }
+  ]
+ },
+ {
+  "case": "r204_new_cyclic",
+  "rule": "R204",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "this type or trait has no member `new_cyclic`",
+    "file": "src/lib.rs",
+    "line": 8
+   },
+   {
+    "message": "this needs a type annotation",
+    "file": "src/lib.rs",
+    "line": 8
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R204",
+    "file": "src/lib.rs",
+    "line": 8
+   }
+  ]
+ },
+ {
+  "case": "r205_ref_map_dyn",
+  "rule": "R205",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "this type or trait has no member `map`",
+    "file": "src/lib.rs",
+    "line": 9
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R205",
+    "file": "src/lib.rs",
+    "line": 9
+   }
+  ]
+ },
+ {
+  "case": "r401_unsafe",
+  "rule": "R401",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "no rule proves this statement: this makes or follows a raw pointer",
+    "file": "src/lib.rs",
+    "line": 5
+   },
+   {
+    "message": "`first` has goals that proofs/ doesn't answer",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R401",
+    "file": "src/lib.rs",
+    "line": 5
+   }
+  ]
+ },
+ {
+  "case": "r402_foreign",
+  "rule": "R402",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "a proved function uses `r402_foreign::abs`, which is foreign and unsafe",
+    "file": "src/lib.rs",
+    "line": 2
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R401",
+    "file": "src/lib.rs",
+    "line": 6
+   },
+   {
+    "rule": "R402",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ]
+ },
+ {
+  "case": "r404_iterator_count",
+  "rule": "R404",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "`impl-Iterator-for-Down-count` has goals that proofs/ doesn't answer",
+    "file": "src/lib.rs",
+    "line": 15
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R404",
+    "file": "src/lib.rs",
+    "line": 15
+   }
+  ]
+ },
+ {
+  "case": "r501_env",
+  "rule": "R501",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "the build gives no variable of this name, as with `--env`",
+    "file": "src/lib.rs",
+    "line": 2
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R501",
+    "file": "src/lib.rs",
+    "line": 2
+   }
+  ]
+ },
+ {
+  "case": "r502_thread_local",
+  "rule": "R502",
+  "build": "bare",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "the codegen interfaces don't describe `std::thread::local_key::LocalKey`, so one is out of date, or a constant needs it and the crate's rule lacks `const_eval = True`",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R502",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ]
+ },
+ {
+  "case": "r503_static_call",
+  "rule": "R503",
+  "build": "bare",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "the codegen interfaces don't describe `core::sync::atomic::plain::Atomic`, so one is out of date, or a constant needs it and the crate's rule lacks `const_eval = True`",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R503",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ]
+ },
+ {
+  "case": "r601_feature",
+  "rule": "R601",
+  "build": "plain",
+  "step": "object",
+  "errors": [
+   {
+    "message": "unknown attribute",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R601",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ]
+ },
+ {
+  "case": "r602_impl_str_bound",
+  "rule": "R602",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter",
+    "file": "src/lib.rs",
+    "line": 16
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R602",
+    "file": "src/lib.rs",
+    "line": 5
+   }
+  ]
+ }
+]

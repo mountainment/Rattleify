@@ -6,6 +6,7 @@
 //! its Bazel rules will need. `init` writes those rules. This tool is unofficial.
 
 mod bazel;
+mod build;
 mod build_script;
 mod cfg;
 mod deps;
@@ -108,6 +109,45 @@ enum Action {
         /// Print what was done, or with `--dry-run` what would be, as JSON
         #[arg(long)]
         json: bool,
+    },
+    /// Build what `init` set up, with Rattle: without proofs first, then with them
+    ///
+    /// Runs Bazel in the module's folder, up to three times. The first pass compiles each
+    /// crate without proving it, so that an error in the code doesn't wait behind the
+    /// proofs. The second builds as the rules say, which proves every crate whose rule
+    /// doesn't say `proved = False`. The third runs the tests. A pass runs only if the one
+    /// before it found nothing wrong.
+    ///
+    /// Needs x86-64 Linux, Bazel, and a checkout of anthropics/rattle with its compiler
+    /// built. Bazel's own output goes to standard error, and the report to standard output.
+    ///
+    /// Exits with 0 if every pass that ran found nothing wrong, 1 if one did, and 2 if the
+    /// build couldn't run.
+    Build {
+        /// A folder in a module that `rattleify init` set up. What is at and below it is built
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// The Bazel to run [default: `bazel`, or else `bazelisk`]
+        #[arg(long, value_name = "PROGRAM")]
+        bazel: Option<String>,
+        /// Stop after the first pass, which proves nothing and runs no test
+        #[arg(long)]
+        no_proofs: bool,
+        /// Don't run the tests
+        #[arg(long)]
+        no_tests: bool,
+        /// Show every error in full, not just the first few lines of the first few
+        #[arg(long)]
+        all: bool,
+        /// Print the result as JSON
+        #[arg(long)]
+        json: bool,
+        /// Keep Bazel's build event files in this folder
+        #[arg(long, value_name = "FOLDER", hide = true)]
+        keep_events: Option<PathBuf>,
+        /// Options for each `bazel build` and `bazel test`, such as `--jobs=8`
+        #[arg(last = true, value_name = "BAZEL_OPTIONS")]
+        bazel_options: Vec<String>,
     },
     /// Print rules for whoever writes a port, so that Rattle can build its logic
     ///
@@ -213,6 +253,32 @@ fn run(command: Action) -> Result<(String, u8), String> {
             };
             Ok((text, 0))
         }
+        Action::Build {
+            path,
+            bazel,
+            no_proofs,
+            no_tests,
+            all,
+            json,
+            keep_events,
+            bazel_options,
+        } => {
+            let options = build::Options {
+                bazel,
+                proofs: !no_proofs,
+                tests: !no_tests,
+                bazel_options,
+                keep_events,
+            };
+            let module_root = bazel::module_root(&path);
+            let outcome = build::run(&module_root, &path, &options, &known(&path, &module_root))?;
+            let text = if json {
+                as_json(&outcome)
+            } else {
+                build::text(&outcome, all)
+            };
+            Ok((text, u8::from(!outcome.ok)))
+        }
         Action::PortRules { commands, json } => {
             let text = if json {
                 as_json(port::ADVICE)
@@ -250,6 +316,29 @@ fn as_json<T: serde::Serialize + ?Sized>(value: &T) -> String {
     let mut text = serde_json::to_string_pretty(value).expect("plain data");
     text.push('\n');
     text
+}
+
+/// What a scan finds in each crate at `path`, for `build` to name the rule behind an
+/// error. A build doesn't need it, so a scan that can't run gives nothing.
+fn known(path: &Path, module_root: &Path) -> Vec<build::Known> {
+    let Ok(report) = scan(path, false, false) else {
+        return Vec::new();
+    };
+    let Ok(root) = std::fs::canonicalize(module_root) else {
+        return Vec::new();
+    };
+    report
+        .crates
+        .into_iter()
+        .filter_map(|one| {
+            let dir = std::fs::canonicalize(&one.path).ok()?;
+            let below = dir.strip_prefix(&root).ok()?;
+            Some(build::Known {
+                dir: below.to_string_lossy().replace('\\', "/"),
+                findings: one.findings,
+            })
+        })
+        .collect()
 }
 
 /// A package's report, and what `init` needs besides.

@@ -1,0 +1,24 @@
+rattleify VERSION (unofficial). Built `//...` with Rattle in /module
+
+Without proofs
+  compiles   //app:app
+  compiles   //good:good
+  compiles   //wrong:wrong
+
+With proofs
+  proved     //app:app
+  proved     //good:good
+  proved     //wrong:wrong
+
+Tests
+  passed     //good:good_test    2 passed, 0 failed
+  FAILED     //wrong:wrong_test  1 passed, 1 failed
+      wrong::tests::doubles: panicked
+          panicked at wrong/src/lib.rs:11:9:
+          assertion `left == right` failed
+            left: 5
+           right: 4
+
+A test failed.
+For a `.rs` file, proved means memory safe and no more: the code may still panic, run forever or
+give a wrong answer.

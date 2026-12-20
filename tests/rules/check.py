@@ -18,6 +18,7 @@ It exits with 0 if Rattle agrees with every rule, 1 if not, and 2 if it couldn't
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -27,6 +28,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 BUILDS = ("plain", "bare", "init", "proved")
 STD = "@rattle//library/std"
+# The steps of Rattle's rules, in the order that a build runs them.
+STEPS = ("interface", "bodies", "mir", "object", "shims", "test-list", "build", "imports", "link",
+         "contracts", "typing", "theorem", "verdict")
+PLACE = re.compile(r"^\s*--> (.+?):(\d+):(\d+)$")
 
 
 def fail(message):
@@ -85,15 +90,19 @@ def write_cargo_workspace(cases, folder):
 
 
 def scan(rattleify, workspace):
-    """The rules that the scan reports for each case, by the case's name."""
+    """What the scan reports for each case, by the case's name: the rules, and each finding with its place."""
     done = run([rattleify, "scan", workspace, "--json"])
     if done.returncode not in (0, 1):
         fail(f"`rattleify scan` failed:\n{done.stderr}")
-    found = {}
+    found, placed = {}, {}
     for crate in json.loads(done.stdout)["crates"]:
         name = Path(crate["path"].replace("\\", "/")).name
         found[name] = sorted({finding["rule"] for finding in crate["findings"]})
-    return found
+        placed[name] = [
+            {"rule": finding["rule"], "file": (finding.get("file") or "").replace("\\", "/") or None, "line": finding.get("line")}
+            for finding in crate["findings"]
+        ]
+    return found, placed
 
 
 def init_rules(rattleify, workspace, rattle, proved):
@@ -178,6 +187,36 @@ def errors_of(output, module):
     return list(dict.fromkeys(lines))[:4]
 
 
+def places_of(output, module, folder):
+    """Each error of a failed build, with the place that Rattle gives for it inside the case's folder."""
+    errors = []
+    lines = output.splitlines()
+    for at, line in enumerate(lines):
+        text = line.strip()
+        if text.startswith("error: "):
+            error = {"message": text.removeprefix("error: ")}
+            place = PLACE.match(lines[at + 1]) if at + 1 < len(lines) else None
+            if place:
+                error["file"] = place[1].removeprefix(f"{folder}/")
+                error["line"] = int(place[2])
+        elif text.startswith("Error in fail:"):
+            error = {"message": text.removeprefix("Error in fail:").strip().replace(f"{module.as_posix()}/", "")}
+        else:
+            continue
+        if error not in errors:
+            errors.append(error)
+    return errors
+
+
+def step_of(output):
+    """The first of Rattle's steps that failed, or `analysis` if a rule refused the crate before any ran."""
+    failed = {name.lower() for name in re.findall(r"error executing Rattle([\w-]+) command", output)}
+    for step in STEPS:
+        if step in failed:
+            return step
+    return "analysis" if "Error in fail:" in output else None
+
+
 def check_build(case, build, module, options):
     target = f"//{build}/{case['name']}:{crate_of(case)}"
     try:
@@ -190,7 +229,7 @@ def check_build(case, build, module, options):
     (options.work / "logs" / f"{build}-{case['name']}.log").write_text(output, encoding="utf-8")
     got = "builds" if done.returncode == 0 else "refused"
     says = case[build]
-    return {
+    check = {
         "check": "build",
         "build": build,
         "says": says,
@@ -198,6 +237,10 @@ def check_build(case, build, module, options):
         "agrees": says in (got, "either"),
         "errors": [] if got == "builds" else errors_of(output, module),
     }
+    if got == "refused":
+        check["step"] = step_of(output)
+        check["places"] = places_of(output, module, f"{build}/{case['name']}")
+    return check
 
 
 def check_run(case, spec, module):
@@ -307,6 +350,7 @@ def main():
     parser.add_argument("--only", help="names of cases, with commas between them")
     parser.add_argument("--no-build", action="store_true", help="stop after the scan and `rattleify init`")
     parser.add_argument("--write", type=Path, help="write the table to this file as Markdown")
+    parser.add_argument("--refusals", type=Path, help="write each refusal to this file as JSON, with Rattle's errors and the scan's findings")
     options = parser.parse_args()
     options.work = options.work.resolve()
     rattle = options.rattle.expanduser().resolve()
@@ -321,7 +365,7 @@ def main():
 
     workspace = options.work / "crates"
     write_cargo_workspace(cases, workspace)
-    found = scan(options.rattleify, workspace)
+    found, placed = scan(options.rattleify, workspace)
     rules = {
         "init": init_rules(options.rattleify, workspace, rattle, proved=False),
         "proved": init_rules(options.rattleify, workspace, rattle, proved=True),
@@ -359,6 +403,19 @@ def main():
     (options.work / "results.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
     if options.write:
         options.write.write_text(text, encoding="utf-8", newline="\n")
+    if options.refusals:
+        # What `rattleify build` has to tie to a rule: Rattle's errors for each case that it refused,
+        # beside what the scan found in the same crate. `src/build/tests.rs` reads this.
+        refusals = [
+            {"case": entry["name"], "rule": entry["rule"], "build": check["build"], "step": check["step"],
+             "errors": check["places"], "findings": placed.get(entry["name"], [])}
+            for entry in results if "rule" in entry
+            for check in entry["checks"] if check["check"] == "build" and check["got"] == "refused"
+        ]
+        written = json.dumps(refusals, indent=1, ensure_ascii=False) + "\n"
+        if str(Path.home()) in written:
+            fail("a refusal names a folder of this machine")
+        options.refusals.write_text(written, encoding="utf-8", newline="\n")
     print()
     print(text.split("## Every check")[0].strip())
     sys.exit(1 if counts["differ"] else 0)

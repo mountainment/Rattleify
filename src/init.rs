@@ -682,10 +682,16 @@ pub fn text(outcome: &Outcome) -> String {
 
     let _ = writeln!(
         out,
-        "\nNext, on x86-64 Linux with Rattle checked out, in the module's folder:"
+        "\nNext, on x86-64 Linux with Rattle checked out and Bazel installed, in the module's folder:"
     );
-    let _ = writeln!(out, "    bazel build //...");
-    let _ = writeln!(out, "    bazel test //...");
+    let _ = writeln!(out, "    rattleify build");
+    out.push('\n');
+    crate::report::wrapped(
+        &mut out,
+        "",
+        "",
+        "It builds without proofs, then with them, then runs the tests, and says which crates Rattle proved. By hand, that is `bazel build //...`, and `bazel test //...` if a crate has tests. The first build of a module also builds Rattle's standard library, which takes minutes.",
+    );
     out.push('\n');
     crate::report::wrapped(
         &mut out,

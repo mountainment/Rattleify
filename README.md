@@ -8,13 +8,14 @@ Unofficial. Not affiliated with or endorsed by Anthropic.
 
 - **`rattleify scan`** reads a crate and tells you what stands in the way, before you install anything. With `--deps` it reads the crates that it depends on as well.
 - **`rattleify init`** writes the Bazel files that the crate needs to build with Rattle.
-- **For a port that [Rust Anything](https://github.com/erkamyaman/rust-anything) made** from TypeScript, Python, Go, C or eight other languages, both work on the port's logic, and `init` turns the recording of the original program into tests that Rattle runs. See [Ports made with Rust Anything](#ports-made-with-rust-anything).
+- **`rattleify build`** runs Rattle on what `init` wrote: without proofs, then with them, then the tests. It says which crates were proved, and which of the scan's rules each of Rattle's errors falls under.
+- **For a port that [Rust Anything](https://github.com/erkamyaman/rust-anything) made** from TypeScript, Python, Go, C or eight other languages, `scan` and `init` work on the port's logic, and `init` turns the recording of the original program into tests that Rattle runs. See [Ports made with Rust Anything](#ports-made-with-rust-anything).
 
-Both need only a Rust toolchain. They don't need Rattle, Bazel or Linux, and they never run your code.
+`scan` and `init` need only a Rust toolchain. They don't need Rattle, Bazel or Linux, and they never run your code. `build` needs all three, and runs your tests.
 
 ## Status
 
-Version 0.4 has four commands: `scan`, `init`, `port-rules` and `rules`. A command that builds, a comparison for crates that have no recording, and help with proofs are [planned](#roadmap), not written.
+Version 0.4 has five commands: `scan`, `init`, `build`, `port-rules` and `rules`. A comparison for crates that have no recording, and help with proofs are [planned](#roadmap), not written.
 
 The files that `init` writes follow Rattle's documentation and its own example of an outside project. GitHub checks them whenever the code changes, with a [build of Rattle made by the community](https://github.com/rattle-tools/rattle-toolchain), not by Anthropic. From what `init` wrote, Rattle there:
 
@@ -22,6 +23,8 @@ The files that `init` writes follow Rattle's documentation and its own example o
 - builds the logic of two sample ports, of C and of TypeScript, without proofs and with them, and runs the replays of their recordings. The second uses the stand-in for `serde_json`
 - runs the sample port of C as a whole, joined under a C program
 - builds the logic of 34 of the 49 example ports in Rust Anything's own repository, with proofs, and runs their replays ([what came of it](#what-rattle-made-of-real-ports))
+
+`build` was run with a Rattle built from Anthropic's source, on small modules only: five crates of a few lines each, taken out one by one (one that Rattle refuses, one whose proof fails, one with a failing test), a single crate, and the sample port of C. The tests play [recordings of the five-crate runs](tests/build/README.md) back, and check `build` against every error that Rattle gave in the [rule check](tests/rules/README.md).
 
 **No large crate has been built**: the largest logic has about 1,600 lines. None of this makes a port correct beyond the cases in its recording. For any other crate the first build is the check.
 
@@ -249,6 +252,82 @@ It takes each setting from the manifest and the code:
 
 `init` exits with 0 if it ran, and with 2 if it couldn't. `--json` prints each file with what was done to it: `wrote`, `replaced`, `extended`, `kept` or `unchanged`. With `--dry-run` nothing is done, and the first three read `would-write`, `would-replace` and `would-extend`.
 
+## Build with Rattle
+
+```sh
+rattleify build                 # in a module that `init` set up
+rattleify build crates/core     # only what is at and below a folder
+rattleify build --no-proofs     # stop after the quick first pass
+rattleify build --no-tests      # build and prove, and run no test
+rattleify build --json          # for scripts and agents
+rattleify build -- --jobs=8     # what follows `--` goes to Bazel
+```
+
+This is the one command that needs Rattle: x86-64 Linux, Bazel or Bazelisk on the `PATH`, and a checkout of anthropics/rattle with its compiler built. It is also the one that runs your code, in the tests. Anywhere else it says so and exits with 2.
+
+It runs Bazel in the module's folder up to three times. Each pass runs only if the one before it found nothing wrong.
+
+1. **Without proofs.** Every crate is compiled, with its tests, and nothing is proved. An error in the code shows here in seconds, not behind minutes of proofs. No file changes for this pass: Rattle's rules can build a crate's code alone.
+2. **With proofs.** The module is built as its rules say. That proves every crate whose rule doesn't say `proved = False`, and the programs that run the tests.
+3. **The tests.** A port's replay of its recording is among them.
+
+This is a module of four small crates, one of them with an `unsafe` block. The second error of `raw` is left out here:
+
+```text
+rattleify 0.4.0 (unofficial). Built `//...` with Rattle in /home/you/shop
+
+Without proofs (1 s)
+  compiles   //app:app
+  compiles   //good:good
+  compiles   //raw:raw
+  compiles   //wrong:wrong
+
+With proofs (3 min 5 s)
+  proved     //app:app
+  proved     //good:good
+  FAILED     //raw:raw
+      error: no rule proves this statement: this makes or follows a raw pointer
+       --> raw/src/lib.rs:5:15
+        |
+      5 |     unsafe { *items.as_ptr() }
+        |               ^^^^^^^^^^^^^^
+          prove it by hand: give `first-read-as_ptr {𝓁} : first-read-as_ptr-given {𝓁, _}` in proofs/Invariants.antt
+      This is R401, Unsafe code. Where you can, use indices, `split_at_mut`, `Simd` or the
+      library's collections. Otherwise see `rattle/docs/BY_HAND.md`.
+  proved     //wrong:wrong
+
+The build failed, so no test ran.
+For a `.rs` file, proved means memory safe and no more: the code may still panic, run forever or
+give a wrong answer.
+```
+
+### What it reports
+
+| Word | Meaning |
+|---|---|
+| `compiles` | Rattle accepts the crate's code and its tests. Nothing is proved by that. |
+| `proved` | The crate built, and its rule asks for proofs. For a `.rs` file that is memory safety and no more. |
+| `built` | The crate built, but its rule says `proved = False`, so Rattle proved nothing about it. |
+| `FAILED` | Rattle's own errors follow: the first three, cut to twelve lines each. `--all` shows every one in full. |
+| `not built` | Nothing of its own failed. It waited for a crate that did. |
+| `passed`, for a test target | Every `#[test]` in it passed. The count is beside it. |
+
+A test target that fails lists each `#[test]` that failed, with what it printed, such as the message of its panic.
+
+**Under an error, "This is R401" names the scan's rule that the error falls under**, with the rule's fix. `build` looks first for a finding of the scan on the same file and line. Failing that, it goes by Rattle's wording, for the rules whose messages are known. An error with no rule beside it is one that the scan has no rule for: Rattle's own text is all there is.
+
+Bazel's own output goes to standard error while it runs, and the report to standard output at the end.
+
+`build` exits with 0 if every pass that ran found nothing wrong, with 1 if one did, and with 2 if it couldn't run: no `MODULE.bazel`, no Bazel, or not x86-64 Linux. `--json` has the same result: `ok`, the `passes` with each Bazel command and its exit code, and for each of the `crates` its `compiled` and `built` states (`passed`, `failed`, `not-built` or `not-run`), whether it is `proved`, and its `errors`, each with `message`, `file`, `line`, `column`, `rule`, and Rattle's full `text`. Each of the `tests` has its `state`, the counts `passed` and `failed`, and its `failures`.
+
+### What it leaves to you
+
+- **Rattle has to be there.** `build` doesn't install Bazel or build Rattle's compiler. Rattle's own `bootstrap.sh` does the second, and takes hours.
+- **The first build of a module is slow.** It builds Rattle's standard library, and with proofs it checks the library's proofs too. On a 16-core machine with `--jobs=8` that took about three minutes. Later builds reuse it.
+- **`--no-proofs` proves nothing**, and neither does a crate whose rule says `proved = False`. The report says `compiles` or `built` for those, never `proved`.
+- **Proved isn't correct.** The proof of a `.rs` file says that it is memory safe. It may still panic, run forever or give a wrong answer.
+- **A fix is yours to make.** `build` reports, and changes no file.
+
 ## Ports made with Rust Anything
 
 [Rust Anything](https://github.com/erkamyaman/rust-anything) has an agent port a program to Rust from TypeScript, JavaScript, Python, Go, Ruby, Java, C, PHP, C#, Kotlin, PowerShell or Swift, and checks the port against a recording of the original. That makes its ports a way into Rattle from each of those languages: rattleify takes the port the rest of the way.
@@ -296,7 +375,7 @@ Besides the Bazel files, `init` writes two source files into the port's `src/`. 
 | `src/rattle_port.rs` | The root of the logic's own crate. It declares `port` and the helper modules as `src/lib.rs` does, and repeats its re-exports of them and the plain types that the logic takes from it. |
 | `src/rattle_replay.rs` | The recording, as tests. Each recorded call becomes a call of the port's function with the same arguments and a check of what comes back. |
 
-`bazel test //...` then builds the logic with Rattle and runs the replay, so Rattle's build is checked against the original program, not only against rustc's build of the port. Rattle panics on overflow where a release build of Rust wraps, so the two can differ.
+`rattleify build`, or `bazel test //...` by hand, then builds the logic with Rattle and runs the replay, so Rattle's build is checked against the original program, not only against rustc's build of the port. Rattle panics on overflow where a release build of Rust wraps, so the two can differ.
 
 `init` writes both files again whenever `src/lib.rs` or the recording has changed. A file of the same name that you wrote yourself is kept.
 
@@ -409,11 +488,11 @@ It reads syntax. It knows no types and runs no compiler, so **passing a scan doe
 3. Ports made with Rust Anything: judge and set up the logic, replay the recording under Rattle, join a port of C under a C program (done)
 4. Stand-ins for `serde_json` and `serde`, for the ports whose logic passes JSON values around (done)
 5. A way through for the other outside crates that ports name, such as `regex`, `indexmap` and `rayon`, and for a port that depends on another port
-6. `rattleify build`: build without proofs, then with them, and report which modules are proved safe
+6. `rattleify build`: build without proofs, then with them, run the tests, and report which crates are proved safe (done)
 7. `rattleify diff`: for a crate with no recording, run the rustc build and the Rattle build on the same inputs and compare, since overflow and panics behave differently
 8. `rattleify prove`: help an agent move chosen functions to plain Rattle and prove contracts for them
 
-Steps 6 to 8 need Rattle itself, which runs only on x86-64 Linux.
+`build` and the steps after it need Rattle itself, which runs only on x86-64 Linux.
 
 ## Development
 
@@ -423,7 +502,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test --manifest-path tests/shim/Cargo.toml    # the serde_json stand-in against the real crate
 ```
 
-To add a scan rule, give it an entry in `src/rules.rs` that cites Rattle's docs, report it from `src/source.rs`, `src/manifest.rs` or `src/build_script.rs`, and add a case to the tests. The Bazel rules that `scan` shows and `init` writes both come from `src/bazel.rs`. A port is told from another crate and split in `src/port.rs`, and its recording becomes tests in `src/replay.rs`. The stand-ins are in `shims/`, and `src/standin.rs` lists their files for `init`.
+To add a scan rule, give it an entry in `src/rules.rs` that cites Rattle's docs, report it from `src/source.rs`, `src/manifest.rs` or `src/build_script.rs`, and add a case to the tests. The Bazel rules that `scan` shows and `init` writes both come from `src/bazel.rs`. `build` is in `src/build.rs`: it reads Bazel's build event file, and `tests/build` has recordings of real ones for its tests. A port is told from another crate and split in `src/port.rs`, and its recording becomes tests in `src/replay.rs`. The stand-ins are in `shims/`, and `src/standin.rs` lists their files for `init`.
 
 GitHub runs the tests on Linux and Windows for every push, with the newest stable Rust and with the oldest that `Cargo.toml` allows, and compares the stand-in with the real `serde_json`. The workflows are in `.github/workflows`.
 

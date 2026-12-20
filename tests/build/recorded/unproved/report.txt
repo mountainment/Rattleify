@@ -1,0 +1,39 @@
+rattleify VERSION (unofficial). Built `//...` with Rattle in /module
+
+Without proofs
+  compiles   //app:app
+  compiles   //good:good
+  compiles   //raw:raw
+  compiles   //wrong:wrong
+
+With proofs
+  proved     //app:app
+  proved     //good:good
+  FAILED     //raw:raw
+      error: no rule proves this statement: this makes or follows a raw pointer
+       --> raw/src/lib.rs:5:15
+        |
+      5 |     unsafe { *items.as_ptr() }
+        |               ^^^^^^^^^^^^^^
+          prove it by hand: give `first-read-as_ptr {𝓁} : first-read-as_ptr-given {𝓁, _}` in proofs/Invariants.antt
+      This is R401, Unsafe code. Where you can, use indices, `split_at_mut`, `Simd` or the
+      library's collections. Otherwise see `rattle/docs/BY_HAND.md`.
+
+      error: `first` has goals that proofs/ doesn't answer
+       --> raw/src/lib.rs:1:1
+        |
+      1 | pub fn first(items: &[u32]) -> u32 {
+        | ^
+            this-call : ThisCall
+            args : { items : slice-RefSlice-Value ℕ; }
+            target : Target
+            target-width : address_space target ≡ 2 ^ usize_bits
+            ranges : { items-length : (2 * (length args.items.now)) < (address_space target); items-items : EachItem ℕ (λ item. item < (2 ^ 32)) args.items....
+            is_empty : { result : Bool; ensures : { value : ⟦result ≡ eqb (length self.now) 0⟧ where self = args.items, result = is_empty.result; }; }
+            if-is_empty : { is : is_empty.result ≡ false; }
+      ... and 12 more lines
+  proved     //wrong:wrong
+
+The build failed, so no test ran.
+For a `.rs` file, proved means memory safe and no more: the code may still panic, run forever or
+give a wrong answer.

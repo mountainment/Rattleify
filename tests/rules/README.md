@@ -5,6 +5,7 @@ rattleify's rules were read from Rattle's documentation. This folder checks them
 - `cases.toml`: a crate of a few lines for each rule that such a crate can show, and what the rule says Rattle does with it
 - `check.py`: writes the crates out, scans them, builds each one with Rattle, runs the programs, and compares
 - `RESULTS.md`: what the last run found
+- `refusals.json`: for each crate that Rattle refused in that run, its errors with their places, beside what the scan found in the same crate. `rattleify build` has to tie each of those errors to the case's rule, and a test in `src/build/tests.rs` checks that it does
 
 `cargo test` runs the first half on any system: the scan has to report each case's rule, and for a control it mustn't (`tests/rules.rs`).
 
@@ -12,7 +13,8 @@ The second half needs x86-64 Linux with Rattle's compiler built, Bazelisk as `ba
 
 ```sh
 cargo build --release
-python3 tests/rules/check.py --rattle ~/rattle/rattle --rattleify target/release/rattleify --write tests/rules/RESULTS.md
+python3 tests/rules/check.py --rattle ~/rattle/rattle --rattleify target/release/rattleify \
+    --write tests/rules/RESULTS.md --refusals tests/rules/refusals.json
 ```
 
 It exits with 1 if Rattle differs from a rule anywhere. The first run also checks Rattle's own library, which takes a few minutes. After that a run takes about a minute.

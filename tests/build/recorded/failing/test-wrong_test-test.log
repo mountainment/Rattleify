@@ -1,0 +1,11 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //wrong:wrong_test
+-----------------------------------------------------------------------------
+panicked at wrong/src/lib.rs:11:9:
+assertion `left == right` failed
+  left: 5
+ right: 4
+timeout: the monitored command dumped core
+FAILED  wrong::tests::doubles: panicked
+ok      wrong::tests::one_from_nothing
+1 passed, 1 failed

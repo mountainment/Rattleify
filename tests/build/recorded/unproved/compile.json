@@ -1,0 +1,4 @@
+{"id": {"targetCompleted": {"label": "//wrong:wrong.tests"}}, "completed": {"success": true}}
+{"id": {"targetCompleted": {"label": "//good:good.tests"}}, "completed": {"success": true}}
+{"id": {"targetCompleted": {"label": "//app:app.tests"}}, "completed": {"success": true}}
+{"id": {"targetCompleted": {"label": "//raw:raw.tests"}}, "completed": {"success": true}}

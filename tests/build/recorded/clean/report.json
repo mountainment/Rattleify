@@ -1,0 +1,57 @@
+{
+ "rattleify": "0.4.0",
+ "rattle_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+ "module_root": "/module",
+ "pattern": "//...",
+ "ok": true,
+ "passes": [
+  {
+   "name": "compile",
+   "command": "",
+   "exit_code": 0,
+   "seconds": 0
+  },
+  {
+   "name": "build",
+   "command": "",
+   "exit_code": 0,
+   "seconds": 0
+  },
+  {
+   "name": "test",
+   "command": "",
+   "exit_code": 0,
+   "seconds": 0
+  }
+ ],
+ "crates": [
+  {
+   "label": "//app:app",
+   "name": "app",
+   "kind": "binary",
+   "proofs": true,
+   "compiled": "passed",
+   "built": "passed",
+   "proved": true
+  },
+  {
+   "label": "//good:good",
+   "name": "good",
+   "kind": "library",
+   "proofs": true,
+   "compiled": "passed",
+   "built": "passed",
+   "proved": true
+  }
+ ],
+ "tests": [
+  {
+   "label": "//good:good_test",
+   "crate": "//good:good",
+   "state": "passed",
+   "passed": 2,
+   "failed": 0
+  }
+ ],
+ "notes": []
+}

@@ -1,0 +1,3 @@
+{"id": {"targetCompleted": {"label": "//good:good_test"}}, "completed": {"success": true}}
+{"id": {"testResult": {"label": "//good:good_test", "run": 1, "shard": 1, "attempt": 1}}, "testResult": {"status": "PASSED", "testActionOutput": [{"name": "test.log", "uri": "file://@RECORDED@/test-good_test-test.log"}]}}
+{"id": {"testSummary": {"label": "//good:good_test"}}, "testSummary": {"overallStatus": "PASSED", "totalRunCount": 1}}

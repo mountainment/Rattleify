@@ -1,0 +1,6 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //good:good_test
+-----------------------------------------------------------------------------
+ok      good::tests::finds_the_largest
+ok      good::tests::nothing_in_nothing
+2 passed, 0 failed

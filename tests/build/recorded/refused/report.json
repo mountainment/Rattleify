@@ -1,0 +1,87 @@
+{
+ "rattleify": "0.4.0",
+ "rattle_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+ "module_root": "/module",
+ "pattern": "//...",
+ "ok": false,
+ "passes": [
+  {
+   "name": "compile",
+   "command": "",
+   "exit_code": 1,
+   "seconds": 0
+  }
+ ],
+ "crates": [
+  {
+   "label": "//app:app",
+   "name": "app",
+   "kind": "binary",
+   "proofs": true,
+   "compiled": "passed",
+   "built": "not-run",
+   "proved": false
+  },
+  {
+   "label": "//counter:counter",
+   "name": "counter",
+   "kind": "library",
+   "proofs": true,
+   "compiled": "failed",
+   "built": "not-run",
+   "proved": false,
+   "errors": [
+    {
+     "pass": "compile",
+     "step": "interface",
+     "message": "not supported yet: `static mut`",
+     "file": "counter/src/lib.rs",
+     "line": 1,
+     "column": 12,
+     "rule": "R101",
+     "text": "error: not supported yet: `static mut`\n --> counter/src/lib.rs:1:12\n  |\n1 | static mut COUNT: u32 = 0;\n  |            ^^^^^\n"
+    }
+   ]
+  },
+  {
+   "label": "//good:good",
+   "name": "good",
+   "kind": "library",
+   "proofs": true,
+   "compiled": "passed",
+   "built": "not-run",
+   "proved": false
+  },
+  {
+   "label": "//raw:raw",
+   "name": "raw",
+   "kind": "library",
+   "proofs": true,
+   "compiled": "passed",
+   "built": "not-run",
+   "proved": false
+  },
+  {
+   "label": "//wrong:wrong",
+   "name": "wrong",
+   "kind": "library",
+   "proofs": true,
+   "compiled": "passed",
+   "built": "not-run",
+   "proved": false
+  }
+ ],
+ "tests": [
+  {
+   "label": "//good:good_test",
+   "crate": "//good:good",
+   "state": "not-run"
+  },
+  {
+   "label": "//wrong:wrong_test",
+   "crate": "//wrong:wrong",
+   "state": "not-run"
+  }
+ ],
+ "notes": []
+}

@@ -1,0 +1,16 @@
+rattleify VERSION (unofficial). Built `//...` with Rattle in /module
+
+Without proofs
+  compiles   //app:app
+  compiles   //good:good
+
+With proofs
+  proved     //app:app
+  proved     //good:good
+
+Tests
+  passed     //good:good_test  2 passed, 0 failed
+
+All 2 crates built, and Rattle proved each. The tests pass.
+For a `.rs` file, proved means memory safe and no more: the code may still panic, run forever or
+give a wrong answer.

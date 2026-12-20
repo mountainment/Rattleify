@@ -1,0 +1,93 @@
+{
+ "rattleify": "0.4.0",
+ "rattle_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+ "module_root": "/module",
+ "pattern": "//...",
+ "ok": false,
+ "passes": [
+  {
+   "name": "compile",
+   "command": "",
+   "exit_code": 0,
+   "seconds": 0
+  },
+  {
+   "name": "build",
+   "command": "",
+   "exit_code": 1,
+   "seconds": 0
+  }
+ ],
+ "crates": [
+  {
+   "label": "//app:app",
+   "name": "app",
+   "kind": "binary",
+   "proofs": true,
+   "compiled": "passed",
+   "built": "passed",
+   "proved": true
+  },
+  {
+   "label": "//good:good",
+   "name": "good",
+   "kind": "library",
+   "proofs": true,
+   "compiled": "passed",
+   "built": "passed",
+   "proved": true
+  },
+  {
+   "label": "//raw:raw",
+   "name": "raw",
+   "kind": "library",
+   "proofs": true,
+   "compiled": "passed",
+   "built": "failed",
+   "proved": false,
+   "errors": [
+    {
+     "pass": "build",
+     "step": "theorem",
+     "message": "no rule proves this statement: this makes or follows a raw pointer",
+     "file": "raw/src/lib.rs",
+     "line": 5,
+     "column": 15,
+     "rule": "R401",
+     "text": "error: no rule proves this statement: this makes or follows a raw pointer\n --> raw/src/lib.rs:5:15\n  |\n5 |     unsafe { *items.as_ptr() }\n  |               ^^^^^^^^^^^^^^\n    prove it by hand: give `first-read-as_ptr {𝓁} : first-read-as_ptr-given {𝓁, _}` in proofs/Invariants.antt\n"
+    },
+    {
+     "pass": "build",
+     "step": "theorem",
+     "message": "`first` has goals that proofs/ doesn't answer",
+     "file": "raw/src/lib.rs",
+     "line": 1,
+     "column": 1,
+     "text": "error: `first` has goals that proofs/ doesn't answer\n --> raw/src/lib.rs:1:1\n  |\n1 | pub fn first(items: &[u32]) -> u32 {\n  | ^\n      this-call : ThisCall\n      args : { items : slice-RefSlice-Value ℕ; }\n      target : Target\n      target-width : address_space target ≡ 2 ^ usize_bits\n      ranges : { items-length : (2 * (length args.items.now)) < (address_space target); items-items : EachItem ℕ (λ item. item < (2 ^ 32)) args.items.now; }\n      is_empty : { result : Bool; ensures : { value : ⟦result ≡ eqb (length self.now) 0⟧ where self = args.items, result = is_empty.result; }; }\n      if-is_empty : { is : is_empty.result ≡ false; }\n      as_ptr : { result : PointerValue; }\n    goal read-as_ptr-requires, line 5 : first-read-as_ptr.requires { args = { items = args.items; }; value-2 = as_ptr.result; }\n    by hand first-read-as_ptr : (e : Entry first-subject) → first-read-as_ptr-goal e\n    to have the default tactic try every goal, put this line in proofs/Lib.antt:\n      pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic\n    or answer each goal in proofs/, like this:\n      from RattleGenerated.Prelude use ThisTarget\n      mod proofs ⦃this_target : ThisTarget⦄ where\n      from Rattle.raw.crate.needs use first-read-as_ptr-requires-goal\n      pub first-read-as_ptr-requires {𝓁} : first-read-as_ptr-requires-goal {𝓁}\n      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.\n      first-read-as_ptr-requires known = grind_qf\n"
+    }
+   ]
+  },
+  {
+   "label": "//wrong:wrong",
+   "name": "wrong",
+   "kind": "library",
+   "proofs": true,
+   "compiled": "passed",
+   "built": "passed",
+   "proved": true
+  }
+ ],
+ "tests": [
+  {
+   "label": "//good:good_test",
+   "crate": "//good:good",
+   "state": "not-run"
+  },
+  {
+   "label": "//wrong:wrong_test",
+   "crate": "//wrong:wrong",
+   "state": "not-run"
+  }
+ ],
+ "notes": []
+}

@@ -623,7 +623,8 @@ fn the_text_says_what_was_done() {
         "{text}"
     );
     assert!(text.contains("--- BUILD.bazel\n"), "{text}");
-    assert!(text.contains("bazel build //..."), "{text}");
+    assert!(text.contains("\n    rattleify build\n"), "{text}");
+    assert!(text.contains("`bazel build //...`"), "{text}");
 }
 
 /// A fresh folder with a copy of one fixture in it.

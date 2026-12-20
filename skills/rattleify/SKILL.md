@@ -1,11 +1,11 @@
 ---
 name: rattleify
-description: Check whether a Rust crate can be built with Rattle, Anthropic's verified Rust-like language, find what stops it, and write its Bazel build files, with the `rattleify` command-line tool. Use when asked to port, move or convert a Rust crate to Rattle, to judge how ready a crate or its dependencies are for Rattle, to set up a Rattle build for a crate, to take a port that Rust Anything made from another language on to Rattle, or to bring code in another language (TypeScript, JavaScript, Python, Go, Ruby, Java, Kotlin, C, PHP, C#, PowerShell or Swift) to Rattle, which goes through the skill `rust-anything` first.
+description: Check whether a Rust crate can be built with Rattle, Anthropic's verified Rust-like language, find what stops it, write its Bazel build files, and build it with Rattle where Rattle is installed, with the `rattleify` command-line tool. Use when asked to port, move or convert a Rust crate to Rattle, to judge how ready a crate or its dependencies are for Rattle, to set up a Rattle build for a crate, to build or prove a crate with Rattle and read what Rattle says of it, to take a port that Rust Anything made from another language on to Rattle, or to bring code in another language (TypeScript, JavaScript, Python, Go, Ruby, Java, Kotlin, C, PHP, C#, PowerShell or Swift) to Rattle, which goes through the skill `rust-anything` first.
 ---
 
 # rattleify
 
-`rattleify` reads a Rust crate and reports what Rattle refuses, what runs differently and what its build needs. It also writes the crate's Bazel files. It reads source only: it runs no code and needs no Rattle, Bazel or Linux. It is unofficial.
+`rattleify` reads a Rust crate and reports what Rattle refuses, what runs differently and what its build needs. It also writes the crate's Bazel files. For those two it reads source only: it runs no code and needs no Rattle, Bazel or Linux. Its third command, `build`, runs Rattle itself, where Rattle is installed. It is unofficial.
 
 Check that it is installed with `rattleify --version`. If it isn't:
 
@@ -22,7 +22,7 @@ These are for a Rust crate. If the code is in another language and the folder ha
 3. **Fix the blockers.** For each rule in the findings, `rattleify rules <ID>` gives the reason, the fix and a link to Rattle's docs. Change the code, then scan again. Repeat until the exit code is 0.
 4. **Scan the dependencies.** `rattleify scan <folder> --deps --json`. A blocked dependency stops the crate just as its own code would.
 5. **Write the build files.** `rattleify init <folder> --dry-run` shows them. Without `--dry-run` it writes them.
-6. **Build**, on x86-64 Linux with Rattle and Bazel, in the folder that got `MODULE.bazel`: `bazel build //...`, then `bazel test //...`. Only this step shows that the crate compiles.
+6. **Build**, on x86-64 Linux with Rattle and Bazel: `rattleify build <folder> --json`. Only this step shows that the crate compiles, and only its second pass proves anything. See [Building](#building).
 
 ## Reading a scan
 
@@ -80,6 +80,38 @@ rattleify init <folder> --replace <file>              # write one file again, ke
 - `init` exits with 0 even for a crate that a scan finds blocked. Its build fails until the scan is clean.
 - `--json` lists each file with what was done: `wrote`, `replaced`, `extended`, `kept` or `unchanged`, or with `--dry-run` `would-write`, `would-replace` and `would-extend`.
 
+## Building
+
+```sh
+rattleify build <folder> --json              # without proofs, then with them, then the tests
+rattleify build <folder> --json --no-proofs  # the first pass alone, which takes seconds
+rattleify build <folder> --json -- --jobs=8  # what follows `--` goes to Bazel
+```
+
+`build` needs x86-64 Linux, Bazel or Bazelisk on the `PATH` (or `--bazel <program>`), and the checkout of anthropics/rattle that `init` was given, with its compiler built. Don't install any of that unasked: building Rattle takes hours. If the machine lacks it, say so, and stop at step 5. On another system `build` exits with 2 and says where it runs.
+
+It runs Bazel up to three times, and a pass runs only if the one before it found nothing wrong:
+
+1. `compile`: every crate and its tests, without proofs. Errors in the code show here.
+2. `build`: the module as its rules say, which proves each crate whose rule doesn't say `proved = False`.
+3. `test`: the tests, a port's replay among them. This runs the crate's code.
+
+Bazel's own output goes to standard error, and can be long. The JSON on standard output is the result.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Every pass that ran found nothing wrong. |
+| 1 | A crate failed to compile or to build, a proof failed, or a test failed. |
+| 2 | The build couldn't run. The reason is on standard error. |
+
+- **`ok`** is the same answer as the exit code. **`passes`** lists the passes that ran, each with its Bazel `command` and `exit_code`.
+- **Each of `crates`** has `label`, `compiled` and `built` (`passed`, `failed`, `not-built` or `not-run`), and `proved`. Only `"proved": true` means that Rattle proved the crate. `"built": "passed"` with `"proved": false` is a crate whose rule says `proved = False`: nothing is proved about it.
+- **`errors`** of a crate or a test are Rattle's own, each with `message`, `file` (from the module's folder), `line`, `column` and the full `text`. Where `rule` is set, the error falls under that scan rule, and `rattleify rules <ID>` gives the fix. With no `rule`, go by Rattle's text.
+- **Each of `tests`** has `state`, the counts `passed` and `failed`, and `failures`: each failed `#[test]` with its `name`, `reason` and `output`.
+- **`not-built`** means that the crate waited for another one that failed. Fix the ones that say `failed` first.
+
+Work from the first pass on: fix what stops `compile`, then the proofs, then the tests. A failed proof of a `.rs` file is usually about `unsafe` code (R401) or foreign code (R402): change the code so that it needs neither, or tell the user that the crate needs proofs by hand, which is their decision. Don't make a proof pass by setting `proved = False` or by running `init --unproved` unless the user asks, and say so if you do.
+
 ## Code that isn't Rust
 
 rattleify reads only Rust. Code in TypeScript, JavaScript, Python, Go, Ruby, Java, Kotlin, C, PHP, C#, PowerShell or Swift reaches Rattle in two hops, and the first hop belongs to another skill:
@@ -121,7 +153,7 @@ Rust Anything ports a program from another language to a Rust crate with two hal
 - **R701** (blocker): the logic uses a function, a static or a type with code of its own that `src/lib.rs` defines. Move it into a module of its own that both halves use. A plain type there (a struct, enum, alias or constant with built-in derives and no `impl`) is no finding: it is listed in `port.shared_types`, and `init` repeats it in the logic's root.
 - **R702** (setup): the logic names an outside crate. Rattle has to build that crate too, or the logic has to do without it.
 - **R703** (review): the logic names `serde_json` or `serde`. `init` writes a stand-in for each into `rattle_stand_ins/` in the module: a small crate of the same name with the part that ports use (`Value`, `Map`, `json!`, `from_str`, `to_string`), and no derives. Tell the user that it isn't the real crate. If the build fails inside the logic on something that the stand-in lacks, change the logic, not the stand-in: `init` writes those folders again on each run.
-- **`init` writes two more files** into the port's `src/`: `rattle_port.rs`, the root of the logic's crate, and `rattle_replay.rs`, the recording in `cases.jsonl` as tests. `bazel test //...` then checks Rattle's build against the original program. Those tests are run, not proved. The logic itself is built with proofs unless you pass `--unproved`. Don't edit either file: run `init` again after `src/lib.rs` or the recording changes.
+- **`init` writes two more files** into the port's `src/`: `rattle_port.rs`, the root of the logic's crate, and `rattle_replay.rs`, the recording in `cases.jsonl` as tests. `rattleify build` then checks Rattle's build against the original program, in its third pass. Those tests are run, not proved. The logic itself is built with proofs unless you pass `--unproved`. Don't edit either file: run `init` again after `src/lib.rs` or the recording changes.
 - **`port.recording`** says how many cases are `replayed` and why the others are `skipped`. Tell the user the two numbers. A replay that passes covers only the cases it has.
 - **A replay that fails** names the line of `cases.jsonl`. Run the same tests under rustc before blaming Rattle: `rustc --edition <edition> --test src/rattle_port.rs`, with `--extern serde_json=<an rlib of the stand-in>` if the logic uses it. If rustc fails too, the port, the recording or the stand-in is at fault. If only Rattle fails, look for overflow, which panics under Rattle.
 - **`rattleify init <folder> --join <file.c>`**, for a port of C only, also builds the whole port without proofs and joins it under that C program: `bazel run //:<file>` runs it. It writes `src/rattle_allocator.rs`, a small crate that gives the joined port Rattle's heap as its allocator. No verdict covers a joined program, and none of it is proved.
@@ -131,7 +163,8 @@ Rust Anything ports a program from another language to a Rust crate with two hal
 ## What to tell the user
 
 - **A clean scan isn't a build.** rattleify reads syntax and knows no types, so a crate with no findings can still fail to compile in Rattle. Say "no known blockers", not "ready" or "compatible".
-- **Nothing is proved by scanning or by `init`.** Only a Rattle build with proofs shows memory safety, and a build with `--unproved` guarantees nothing.
+- **Nothing is proved by scanning or by `init`.** Only a Rattle build with proofs shows memory safety, and a build with `--unproved` guarantees nothing. From `rattleify build`, report a crate as proved only if its `proved` is `true`.
+- **Proved means memory safe, and no more.** A proved `.rs` crate can still panic, run forever or give a wrong answer. Its tests passing says only what the tests cover.
 - **Rattle changes how some code runs.** Integer overflow always panics, and a panic ends the process at once with no unwinding. Mention this when the crate relies on wrapping arithmetic or on `catch_unwind`.
 - **Two hops give two answers.** Rust Anything's `gate` says that the Rust port matches the recording of the original. Rattle's proofs say that the port's logic is memory safe. Report each as what it is, for each unit, and don't let one stand for the other.
 - **Rattle is a research preview** that Anthropic doesn't maintain. It runs only on x86-64 Linux.

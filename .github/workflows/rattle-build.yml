@@ -81,6 +81,16 @@ jobs:
           echo "step=the build with proofs" >> "$GITHUB_ENV"
           bazel build //... 2>&1 | tee "$RUNNER_TEMP/proved.log"
 
+      - name: Build it once more, with rattleify build
+        shell: bash
+        run: |
+          # The same three passes through rattleify's own command. It has to read from
+          # Bazel what the steps above showed: one crate, proved, and its test passing.
+          echo "step=rattleify build" >> "$GITHUB_ENV"
+          target/release/rattleify build "$RUNNER_TEMP/sample" --json > "$RUNNER_TEMP/build.json" 2> "$RUNNER_TEMP/rattleify-build.log"
+          cat "$RUNNER_TEMP/build.json"
+          jq -e '.ok and (.crates | length == 1) and .crates[0].proved and .tests[0].state == "passed"' "$RUNNER_TEMP/build.json" > /dev/null
+
       - name: Show what failed
         if: failure()
         shell: bash
@@ -101,6 +111,7 @@ jobs:
             echo "Without proofs:"; lines unproved
             echo "Its tests:"; lines tests
             echo "With proofs:"; lines proved
+            echo "rattleify build: $(jq -r '.crates[0] | "\(.label) compiled \(.compiled), built \(.built), proved \(.proved)"' "$RUNNER_TEMP/build.json"); $(jq -r '.tests[0] | "\(.label) \(.state)"' "$RUNNER_TEMP/build.json")"
             echo "Bazel $(bazel --version | sed 's/^bazel //'), toolchain rattle-tools 0.1.0."
           )
           text=$(echo "$text" | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')

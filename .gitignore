@@ -1,3 +1,4 @@
 /target
 /tests/rules/work
+/tests/build/work
 __pycache__/

@@ -1,0 +1,35 @@
+#!/bin/sh
+# Plays back what Bazel wrote in one recorded run of `rattleify build`, for rattleify's
+# own tests. It stands in for Bazel there, and builds nothing. See README.md.
+here=$(cd "$(dirname "$0")" && pwd)
+verb=${1:-}
+[ $# -gt 0 ] && shift
+
+case "$verb" in
+query)
+    cat "$here/query.jsonl"
+    ;;
+build | test)
+    pass=$verb
+    events=
+    for word in "$@"; do
+        case "$word" in
+        --output_groups=code) pass=compile ;;
+        --build_event_json_file=*) events=${word#*=} ;;
+        esac
+    done
+    # Bazel prints to both. Neither may end up in rattleify's report.
+    echo "the fake Bazel plays the $pass pass back"
+    echo "INFO: the fake Bazel plays the $pass pass back" >&2
+    if [ ! -f "$here/$pass.json" ]; then
+        echo "ERROR: the recorded run had no $pass pass" >&2
+        exit 2
+    fi
+    sed "s#@RECORDED@#$here#g" "$here/$pass.json" > "$events"
+    exit "$(cat "$here/$pass.exit")"
+    ;;
+*)
+    echo "ERROR: the fake Bazel has no recording of '$verb'" >&2
+    exit 2
+    ;;
+esac

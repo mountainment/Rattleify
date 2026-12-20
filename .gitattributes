@@ -1,0 +1,3 @@
+# The fake Bazel is a shell script, and its recordings are compared byte for byte.
+tests/build/bazel text eol=lf
+tests/build/recorded/** text eol=lf
