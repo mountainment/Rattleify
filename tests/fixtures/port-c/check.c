@@ -14,6 +14,7 @@ int main(void) {
     wrong += ratio(7, 2) != 3;
     wrong += parse_level("7") != 7;
     wrong += parse_level("12") != -1;
+    wrong += span_end((struct span){2, 3}) != 5;
     printf("tally_sum(\"Hi\") = %u, digits(12345) = %d, wrong answers: %d\n",
            tally_sum("Hi"), digits(12345), wrong);
     return wrong;

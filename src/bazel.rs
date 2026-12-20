@@ -242,6 +242,7 @@ pub fn plan(package: &Package, scan: &Scan, choices: &Choices, logic: Option<Log
     let mut taken = BTreeSet::new();
     let mut without_value = BTreeSet::new();
     let mut rules = Vec::new();
+    let mut for_join: Vec<Generated> = Vec::new();
     for (index, (target, _)) in package.targets.iter().enumerate() {
         let is_library = target.kind == "lib";
         // The logic's rule takes the library's place, and the scan of the logic has one root.
@@ -372,14 +373,39 @@ pub fn plan(package: &Package, scan: &Scan, choices: &Choices, logic: Option<Log
             let mut attributes = Vec::new();
             let whole = target.root.replace('\\', "/");
             if whole != "src/lib.rs" {
-                attributes.push(("root", Value::Text(whole)));
+                attributes.push(("root", Value::Text(whole.clone())));
             }
             if package.edition != "2024" {
                 attributes.push(("crate_edition", Value::Text(package.edition.clone())));
             }
+            // Rattle gives its default allocator only to a crate with a `main`, so a library
+            // that C loads brings its own: a crate that marks Rattle's heap as the global one.
+            let allocator = unique(format!("{name}_allocator"), &mut taken);
+            let folder = whole.rsplit_once('/').map_or("", |(folder, _)| folder);
+            let allocator_root = if folder.is_empty() {
+                ALLOCATOR_FILE.to_string()
+            } else {
+                format!("{folder}/{ALLOCATOR_FILE}")
+            };
+            rules.push(Rule {
+                kind: "rattle_library",
+                name: allocator.clone(),
+                attributes: vec![
+                    ("proved", Value::Flag(false)),
+                    ("root", Value::Text(allocator_root.clone())),
+                    ("deps", Value::List(vec![Entry::label(HEAP)])),
+                ],
+            });
+            for_join.push(Generated {
+                path: allocator_root,
+                content: ALLOCATOR_TEXT.to_string(),
+            });
+            let mut all = copy(&deps);
+            all.push(Entry::label(&format!(":{allocator}")));
+            order(&mut all);
             attributes.push(("proved", Value::Flag(false)));
             attributes.push(("cc_deps", Value::List(Vec::new())));
-            attributes.push(("deps", Value::List(copy(&deps))));
+            attributes.push(("deps", Value::List(all)));
             rules.push(Rule {
                 kind: "rattle_library",
                 name: abi.clone(),
@@ -413,7 +439,7 @@ pub fn plan(package: &Package, scan: &Scan, choices: &Choices, logic: Option<Log
                 ],
             });
             notes.push(format!(
-                "`{abi}` is the whole port, bindings and all, built without proofs. `{joined}` is `{program}` with that port joined under it: `bazel run :{joined}` runs it. No verdict covers a joined program, and a port that allocates needs a `#[global_allocator]`, which Rattle gives only to a crate with a `main`."
+                "`{abi}` is the whole port, bindings and all, built without proofs. `{joined}` is `{program}` with that port joined under it: `bazel run :{joined}` runs it. No verdict covers a joined program. `{allocator}` marks Rattle's heap as its allocator, since only a crate with a `main` gets one without asking."
             ));
         }
     }
@@ -451,6 +477,7 @@ pub fn plan(package: &Package, scan: &Scan, choices: &Choices, logic: Option<Log
     {
         notes.push("Its `tests/`, `benches/` and `examples/` folders get no rules.".to_string());
     }
+    files.extend(for_join);
 
     Plan {
         rules,
@@ -653,6 +680,21 @@ pub fn is_c(kind: &str) -> bool {
 
 /// The version of `rules_cc` that Rattle's own module asks for at the commit above.
 pub const RULES_CC: &str = "0.2.18";
+
+/// Rattle's own allocator, which a program with a `main` gets without asking.
+const HEAP: &str = "@rattle//library/heap";
+/// The root of the crate that marks it for a port that C loads.
+const ALLOCATOR_FILE: &str = "rattle_allocator.rs";
+const ALLOCATOR_TEXT: &str =
+    "//! The allocator of this port when a C program loads it. `rattleify init --join` wrote this
+//! file. Cargo doesn't read it.
+//!
+//! Rattle gives its default allocator only to a crate with a `main`, and a port that is joined
+//! under a C program has none. So this crate marks Rattle's own heap as the global allocator.
+
+#[global_allocator]
+static HEAP: heap::Heap = heap::Heap;
+";
 
 #[cfg(test)]
 mod tests {

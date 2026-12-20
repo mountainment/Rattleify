@@ -83,7 +83,7 @@ const INTEGERS: &[&str] = &[
 ];
 
 /// Writes the replay of a port's recording, if it has one.
-pub fn write(package: &Package, split: &Split) -> Option<Replayed> {
+pub fn write(package: &Package, split: &Split, language: Option<&str>) -> Option<Replayed> {
     let recording = fs::read_to_string(package.dir.join(port::RECORDING_FILE)).ok()?;
     let mut replayed = Replayed {
         text: None,
@@ -149,7 +149,15 @@ pub fn write(package: &Package, split: &Split) -> Option<Replayed> {
     }
 
     let mut body = String::new();
-    let mut same = Same::default();
+    // JSON from these languages has one kind of number: what they write for 2.0 is 2. So
+    // is JSON whose language isn't known.
+    let mut same = Same {
+        one_number: matches!(
+            language,
+            None | Some("TypeScript" | "JavaScript" | "Go" | "C#" | "Swift")
+        ),
+        ..Same::default()
+    };
     for name in order {
         let function = &functions[name.trim_start_matches("r#")];
         let list = &checks[name];
@@ -577,10 +585,18 @@ fn literal(kind: &Kind, value: &Value) -> Result<String, String> {
             Ok(format!("({},)", items.join(", ")))
         }
         // A `Value` carries Rust Anything's markers as they are written.
-        Kind::Json => Ok(format!(
-            "serde_json::from_str::<serde_json::Value>({}).unwrap()",
-            quoted(&value.to_string())
-        )),
+        Kind::Json => {
+            if !whole_markers(value) {
+                return Err(
+                    "a marker in the value isn't whole, so only Rust Anything's bridge knows what the port gets"
+                        .to_string(),
+                );
+            }
+            Ok(format!(
+                "serde_json::from_str::<serde_json::Value>({}).unwrap()",
+                quoted(&value.to_string())
+            ))
+        }
         Kind::Unit => {
             if value.is_null() || marker.is_some_and(|(key, _)| key == "$undefined") {
                 Ok("()".to_string())
@@ -588,6 +604,61 @@ fn literal(kind: &Kind, value: &Value) -> Result<String, String> {
                 Err(unfit("`()`"))
             }
         }
+    }
+}
+
+/// The keys that Rust Anything marks a value with that JSON can't hold.
+const MARKERS: &[&str] = &[
+    "$undefined",
+    "$num",
+    "$bigint",
+    "$int",
+    "$utf16",
+    "$date",
+    "$map",
+    "$set",
+    "$bytes",
+    "$buffer",
+    "$typed",
+    "$object",
+    "$path",
+    "$tuple",
+    "$function",
+    "$symbol",
+    "$cycle",
+    "$regexp",
+    "$error",
+];
+
+/// Whether each marker in a JSON value is one: an object with that key alone, and for a
+/// number or `undefined` the words that stand for it. A recording also has objects that
+/// only look like markers, from inputs that were made up to test the original, and what
+/// the port is handed for those is the bridge's own business.
+fn whole_markers(value: &Value) -> bool {
+    match value {
+        Value::Array(items) => items.iter().all(whole_markers),
+        Value::Object(object) => {
+            let marked = object.keys().any(|key| MARKERS.contains(&key.as_str()));
+            if marked {
+                if object.len() != 1 {
+                    return false;
+                }
+                let whole = match object.iter().next() {
+                    Some((key, Value::String(word))) if key == "$num" => {
+                        matches!(word.as_str(), "NaN" | "Infinity" | "-Infinity" | "-0")
+                    }
+                    Some((key, inner)) if key == "$num" || key == "$undefined" => {
+                        key == "$undefined" && inner == &Value::Bool(true)
+                    }
+                    _ => true,
+                };
+                if !whole {
+                    return false;
+                }
+            }
+            object.values().all(whole_markers)
+        }
+        _ => true,
     }
 }
 
@@ -655,6 +726,11 @@ struct Same {
     lists: bool,
     options: bool,
     tuples: Vec<usize>,
+    /// Whether JSON values are compared.
+    json: bool,
+    /// Whether the original's language has one kind of number, so that its JSON can't tell
+    /// 2 from 2.0.
+    one_number: bool,
 }
 
 impl Same {
@@ -681,10 +757,7 @@ impl Same {
                 self.plain
                     .insert("String".to_string(), "String".to_string());
             }
-            Kind::Json => {
-                let name = "serde_json::Value".to_string();
-                self.plain.insert(name.clone(), name);
-            }
+            Kind::Json => self.json = true,
             Kind::Unit => {
                 self.plain.insert("()".to_string(), "()".to_string());
             }
@@ -721,6 +794,18 @@ impl Same {
             let _ = write!(
                 out,
                 "\nimpl Same for {name} {{\n    fn same(&self, other: &Self) -> bool {{\n        (self.is_nan() && other.is_nan()) || self.to_bits() == other.to_bits()\n    }}\n}}\n"
+            );
+        }
+        if self.json {
+            // An object's keys are compared in any order, as the original's objects are.
+            let numbers = if self.one_number {
+                "            // The original's language has one kind of number, so 2 and 2.0 are one result.\n            (serde_json::Value::Number(a), serde_json::Value::Number(b)) => {\n                a == b || ((a.is_f64() || b.is_f64()) && a.as_f64() == b.as_f64())\n            }\n"
+            } else {
+                ""
+            };
+            let _ = write!(
+                out,
+                "\nimpl Same for serde_json::Value {{\n    fn same(&self, other: &Self) -> bool {{\n        match (self, other) {{\n{numbers}            (serde_json::Value::Array(a), serde_json::Value::Array(b)) => {{\n                if a.len() != b.len() {{\n                    return false;\n                }}\n                let mut at = 0;\n                while at < a.len() {{\n                    if !a[at].same(&b[at]) {{\n                        return false;\n                    }}\n                    at += 1;\n                }}\n                true\n            }}\n            (serde_json::Value::Object(a), serde_json::Value::Object(b)) => {{\n                if a.len() != b.len() {{\n                    return false;\n                }}\n                for (key, value) in a.iter() {{\n                    match b.get(key.as_str()) {{\n                        Some(found) if value.same(found) => {{}}\n                        _ => return false,\n                    }}\n                }}\n                true\n            }}\n            _ => self == other,\n        }}\n    }}\n}}\n"
             );
         }
         if self.lists {

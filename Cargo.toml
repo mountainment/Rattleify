@@ -17,6 +17,6 @@ clap = { version = "4.6.10", features = ["derive"] }
 proc-macro2 = { version = "1.0.107", features = ["span-locations"] }
 quote = "1.0.47"
 serde = { version = "1.0.230", features = ["derive"] }
-serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
 syn = { version = "3.0.10", features = ["full", "visit"] }
 toml = "1.2.3"

@@ -514,7 +514,7 @@ pub const RULES: &[Rule] = &[
         id: "R701",
         severity: Severity::Blocker,
         title: "Port logic uses something from its bindings",
-        why: "Rattle builds a port's logic as a crate of its own, from `src/port.rs` and the crate's own modules that it names. This name is at the crate's root and is neither one of those modules nor re-exported from one, so it belongs to the bindings in `src/lib.rs`, which Rattle doesn't build.",
+        why: "Rattle builds a port's logic as a crate of its own, from `src/port.rs` and the crate's own modules that it names. This name is at the crate's root and is neither one of those modules nor re-exported from one, so it belongs to the bindings in `src/lib.rs`, which Rattle doesn't build. Only a plain type comes along: a struct, an enum, a type alias or a constant with built-in derives and nothing implemented for it in `src/lib.rs`, which `rattleify init` repeats in the logic's root.",
         fix: "Move what the logic needs into `src/port.rs` or into a module of its own, and have the bindings call it there. `rattleify scan --whole` judges the crate as one instead.",
         doc: "rattle/tests/dialect/README.md#rs-files",
     },

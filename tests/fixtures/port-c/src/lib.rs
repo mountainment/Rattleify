@@ -6,6 +6,14 @@ use std::ffi::{c_char, c_int, CStr};
 pub mod port;
 pub mod wide;
 
+/// A stretch of text as C lays it out: passed and returned by value.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Span {
+    pub start: c_int,
+    pub len: c_int,
+}
+
 /// The bytes of a C string, or `None` for a null pointer.
 fn c_str<'a>(text: *const c_char) -> Option<&'a [u8]> {
     if text.is_null() {
@@ -39,6 +47,11 @@ pub extern "C" fn digits(n: c_int) -> c_int {
 #[unsafe(no_mangle)]
 pub extern "C" fn ratio(a: c_int, b: c_int) -> c_int {
     port::ratio(a, b)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn span_end(span: Span) -> c_int {
+    port::span_end(span)
 }
 
 /// C has no `Result`, so a level that doesn't parse comes back as -1.

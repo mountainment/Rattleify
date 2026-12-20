@@ -147,7 +147,7 @@ The repository has an [Agent Skill](skills/rattleify/SKILL.md) that teaches an a
 | R401 to R404 | Code that needs proof work, or can't get a verdict |
 | R501 to R503 | Settings for the crate's Bazel rule |
 | R601 to R606 | Things to review by hand, and notes |
-| R701 to R702 | Ports made with Rust Anything: what keeps the logic from being built alone |
+| R701 to R703 | Ports made with Rust Anything: what keeps the logic from being built alone, and the crates that rattleify stands in for |
 
 Every rule states one fact from Rattle's own documentation and links to it. The rules were read from [anthropics/rattle at commit `3237c14`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) (17 December 2026). Rattle will change, and this list has to follow it.
 
@@ -273,7 +273,7 @@ labels_rs (edition 2021) in port-js
 - **What counts as a port.** A crate with a `src/port.rs` and either a `rust-anything.json` or a description that names rust-anything.
 - **What counts as its logic.** The module `port`, and each of the crate's own modules that it names, such as a `js` or `utf16` helper. The rest is bindings.
 - **The verdict and the exit code are the logic's.** The report still lists what was found in the bindings, in a short form, and says what they come to alone. In `--json`, the crate has a `port` object, and each finding has a `part` that is `logic` or `bindings`.
-- **Two rules are only for ports.** R701 is a blocker: the logic uses something that `src/lib.rs` defines, so it can't be built alone. R702 is setup: the logic names an outside crate, which Rattle would have to build too.
+- **Three rules are only for ports.** R701 is a blocker: the logic uses something that `src/lib.rs` defines, so it can't be built alone. R702 is setup: the logic names an outside crate, which Rattle would have to build too. R703 is for review: the logic names a crate that rattleify [stands in for](#stand-ins-for-serde_json-and-serde).
 - **`--whole`** takes the port as any other crate, with `scan` and with `init`.
 
 ### What `init` writes for a port
@@ -297,6 +297,25 @@ Besides the Bazel files, `init` writes two source files into the port's `src/`. 
 - more than the first 1,000 cases of one function
 
 Floats have to match bit for bit, with any NaN equal to any other. A port that was recorded with a float tolerance can fail here and pass Rust Anything's own gate. An error that the original raised has to come back as an `Err`, or as a panic if the function has no `Result`; its message isn't compared.
+
+### Stand-ins for `serde_json` and `serde`
+
+More than half of Rust Anything's example ports pass JSON values around in their logic, as `serde_json::Value`. Rattle has no package manager and no procedural macros, so it can't build the real `serde_json`. For such a port `init` writes a stand-in into the module:
+
+| Folder | What |
+|---|---|
+| `rattle_stand_ins/serde_json/` | A crate named `serde_json`, in safe Rust on `std` alone. It has `Value`, `Map`, `Number`, `json!`, `from_str`, `from_value`, `to_value`, `to_string` and `to_string_pretty`. |
+| `rattle_stand_ins/serde/` | A crate named `serde` that gives the names `Serialize` and `de::DeserializeOwned` to the JSON stand-in's two traits. It is written only if the logic names `serde`, as the helper module that Rust Anything generates for JavaScript ports does. |
+
+The port's source isn't changed. Cargo builds it against the real crates, and Rattle against these.
+
+- **They are not the real crates.** What a stand-in lacks doesn't compile: there are no derives, no `Serializer` and no types of your own in JSON. Where it is there, it is tested against the real crate, and can still differ where those tests don't look. Each has a `README.md` that says what it covers.
+- **The replay is the check.** It builds JSON arguments and results with the stand-in and compares them with what the original program gave.
+- **Features follow the port's `Cargo.toml`.** If it asks the real `serde_json` for `preserve_order`, the stand-in's rule gets that feature, and objects keep their keys in the order in which they were added. Other features change nothing in it.
+- **Proofs follow the port.** A proved crate can't depend on one that isn't, so the stand-ins are built with proofs unless you pass `--unproved`.
+- **`init` owns those folders.** It writes their files again on each run, so don't edit them there. `--no-stand-ins` writes none, and the crate is then yours to bring in.
+
+Any other outside crate is still yours to bring in (R702).
 
 ### Joining a port of C under a C program
 
@@ -344,7 +363,7 @@ It reads syntax. It knows no types and runs no compiler, so **passing a scan doe
 1. `rattleify scan`: what stands in the way (done)
 2. `rattleify init`: write the Bazel files (done)
 3. Ports made with Rust Anything: judge and set up the logic, replay the recording under Rattle, join a port of C under a C program (done)
-4. A JSON type that Rattle builds, for the ports whose logic passes `serde_json::Value` around. That is more than half of Rust Anything's examples, and none of them can be set up until it exists.
+4. Stand-ins for `serde_json` and `serde`, for the ports whose logic passes JSON values around (done)
 5. `rattleify build`: build without proofs, then with them, and report which modules are proved safe
 6. `rattleify diff`: for a crate with no recording, run the rustc build and the Rattle build on the same inputs and compare, since overflow and panics behave differently
 7. `rattleify prove`: help an agent move chosen functions to plain Rattle and prove contracts for them

@@ -16,7 +16,7 @@ use syn::visit::{self, Visit};
 use syn::{Attribute, Expr, ForeignItem, ImplItem, Item, Lit, Meta, Token, TraitItem, UseTree};
 
 /// The derives that need no procedural macro: Rust's own, and Rattle's `Drop`.
-const BUILTIN_DERIVES: &[&str] = &[
+pub const BUILTIN_DERIVES: &[&str] = &[
     "Clone",
     "Copy",
     "Debug",

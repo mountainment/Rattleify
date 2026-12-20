@@ -223,6 +223,14 @@ fn port_lines(out: &mut String, one: &CrateReport, port: &PortReport) {
             names.join(", ")
         );
     }
+    if !port.shared_types.is_empty() {
+        let _ = write!(
+            logic,
+            " It uses {} that `src/lib.rs` defines, which `rattleify init` repeats in the logic's root: {}.",
+            count(port.shared_types.len(), "plain type", "plain types"),
+            port.shared_types.join(", ")
+        );
+    }
     wrapped(out, "  ", "    ", &logic);
 
     let rest = one.findings.iter().filter(|finding| !one.judged(finding));

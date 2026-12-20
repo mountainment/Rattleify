@@ -36,6 +36,16 @@ pub fn summary(labels: Vec<String>) -> Value {
     })
 }
 
+/// Port of `half`. JS has one kind of number, so half of 4 is recorded as 2.
+pub fn half(n: f64) -> Value {
+    serde_json::json!({ "half": n / 2.0 })
+}
+
+/// Port of `firstKey`: an object's first key, in the order in which it was written.
+pub fn first_key(labels: Value) -> Option<String> {
+    labels.as_object()?.keys().next().cloned()
+}
+
 /// Port of `describe`.
 pub async fn describe(labels: Vec<String>) -> String {
     labels.join(", ")

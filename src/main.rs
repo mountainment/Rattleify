@@ -479,7 +479,7 @@ fn logic_of<'a>(
         below(port::ROOT_FILE)
     )];
     let mut files = Vec::new();
-    let replayed = replay::write(package, split);
+    let replayed = replay::write(package, split, port.language.as_deref());
     let mut replay_module = None;
     if let Some(replayed) = &replayed {
         notes.extend(replayed.notes.iter().cloned());
@@ -550,6 +550,11 @@ fn logic_of<'a>(
                     dependency.key.replace('-', "_") == one.name && standin::stands_in(dependency)
                 }),
             })
+            .collect(),
+        shared_types: split
+            .shared
+            .iter()
+            .map(|shared| shared.name.clone())
             .collect(),
         root: port::ROOT_FILE,
         bindings: Verdict::NoKnownBlockers,

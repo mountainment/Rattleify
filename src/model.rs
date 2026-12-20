@@ -190,6 +190,10 @@ pub struct PortReport {
     pub files: Vec<String>,
     pub lines: usize,
     pub outside_crates: Vec<OutsideCrate>,
+    /// Plain types that `src/lib.rs` defines and the logic uses. `init` repeats them in the
+    /// logic's root.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shared_types: Vec<String>,
     /// The file that `init` writes as the root of the logic's crate.
     pub root: &'static str,
     /// What the bindings alone come to. The crate's `verdict` is the logic's.

@@ -9,3 +9,6 @@
 {"fn": "describe", "args": [["a", "b"]], "ok": "a, b"}
 {"fn": "summary", "args": [["b", "a"]], "ok": {"count": 2, "first": "b", "all": ["b", "a"]}}
 {"fn": "summary", "args": [[]], "ok": {"all": [], "count": 0, "first": null}}
+{"fn": "half", "args": [4], "ok": {"half": 2}}
+{"fn": "firstKey", "args": [{"b": 1, "a": 2}], "ok": "b"}
+{"fn": "countLabels", "args": [{"$num": "x", "y": 1}], "ok": 0}

@@ -46,6 +46,11 @@ pub fn ratio(a: c_int, b: c_int) -> c_int {
     a / b
 }
 
+/// Port of `span_end`: where a stretch of text stops.
+pub fn span_end(span: crate::Span) -> c_int {
+    span.start + span.len
+}
+
 /// Port of `parse_level`: a level from 0 to 9, as one digit.
 pub fn parse_level(text: Option<&[u8]>) -> Result<c_int, String> {
     match text {
@@ -62,5 +67,10 @@ mod tests {
     #[test]
     fn a_value_above_the_range_is_cut() {
         assert_eq!(clamp(5, 0, 3), 3);
+    }
+
+    #[test]
+    fn a_span_ends_after_its_length() {
+        assert_eq!(span_end(crate::Span { start: 2, len: 3 }), 5);
     }
 }

@@ -12,6 +12,7 @@ use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
+use syn::spanned::Spanned;
 use syn::{Item, UseTree, Visibility};
 
 /// The file that Rust Anything keeps a port's facts in.
@@ -69,6 +70,18 @@ pub struct Split {
     pub outside: Vec<Outside>,
     /// Names at the crate's root that the logic uses and that aren't part of it.
     pub strays: Vec<Outside>,
+    /// Plain types at the crate's root that the logic uses, which its own root repeats.
+    pub shared: Vec<Shared>,
+    /// What those types need from the root's `use` items.
+    pub shared_uses: Vec<String>,
+}
+
+/// A type at the crate's root that both halves of a port use.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shared {
+    pub name: String,
+    /// Its definition, as the root has it.
+    pub text: String,
 }
 
 /// Says whether a package is a port that Rust Anything made, from its files alone.
@@ -145,9 +158,9 @@ fn language_name(code: &str) -> String {
 /// `files` are those that a scan of the crate read, and `root` is the library's root file.
 pub fn split(package: &Package, root: &Path, root_index: usize, files: &[SourceFile]) -> Split {
     let mut split = Split::default();
-    let Some(root_file) = fs::read_to_string(root)
+    let Some((root_text, root_file)) = fs::read_to_string(root)
         .ok()
-        .and_then(|text| syn::parse_file(&text).ok())
+        .and_then(|text| syn::parse_file(&text).ok().map(|file| (text, file)))
     else {
         return split;
     };
@@ -281,7 +294,150 @@ pub fn split(package: &Package, root: &Path, root_index: usize, files: &[SourceF
         .filter(|stray| !everything && !reexported.contains(&stray.name))
         .collect();
     split.strays.sort_by(|a, b| a.name.cmp(&b.name));
+
+    // A plain type at the root comes along as text: Rust Anything puts a C struct that the
+    // logic takes or returns there, for both halves.
+    let plain = Plain::of(&root_file);
+    let mut shared = Vec::new();
+    for stray in &split.strays {
+        plain.take(&stray.name, &mut shared);
+    }
+    split.strays.retain(|stray| !shared.contains(&stray.name));
+    shared.sort_by_key(|name| plain.items[name].span().start().line);
+    let lines: Vec<&str> = root_text.lines().collect();
+    let mut named = Vec::new();
+    for name in &shared {
+        let item = plain.items[name];
+        idents(quote::quote!(#item), &mut named);
+        let span = item.span();
+        let (first, last) = (span.start().line, span.end().line);
+        if first >= 1 && last <= lines.len() {
+            split.shared.push(Shared {
+                name: name.clone(),
+                text: lines[first - 1..last].join("\n"),
+            });
+        }
+    }
+    // A name that the root imports from the standard library is imported for them too.
+    let mut needed = BTreeSet::new();
+    for item in &root_file.items {
+        let Item::Use(item) = item else {
+            continue;
+        };
+        let mut paths = Vec::new();
+        flatten(&item.tree, &mut Vec::new(), &mut paths);
+        for path in paths {
+            let standard = matches!(path[0].as_str(), "std" | "core" | "alloc");
+            if standard && path.len() > 1 && named.contains(&path[path.len() - 1]) {
+                needed.insert(format!("use {};", path.join("::")));
+            }
+        }
+    }
+    split.shared_uses = needed.into_iter().collect();
     split
+}
+
+/// The root's types that the logic can take along: a struct, an enum, a type alias or a
+/// constant that has only built-in derives and nothing implemented for it there.
+struct Plain<'a> {
+    items: BTreeMap<String, &'a Item>,
+    /// Every name that the root defines, plain or not.
+    defined: BTreeSet<String>,
+}
+
+impl<'a> Plain<'a> {
+    fn of(root: &'a syn::File) -> Plain<'a> {
+        let mut items: BTreeMap<String, &Item> = BTreeMap::new();
+        let mut implemented = BTreeSet::new();
+        let mut defined = BTreeSet::new();
+        for item in &root.items {
+            let other = match item {
+                Item::Fn(one) => Some(&one.sig.ident),
+                Item::Static(one) => Some(&one.ident),
+                Item::Trait(one) => Some(&one.ident),
+                Item::Union(one) => Some(&one.ident),
+                Item::Macro(one) => one.ident.as_ref(),
+                Item::Mod(one) if one.content.is_some() => Some(&one.ident),
+                _ => None,
+            };
+            if let Some(other) = other {
+                defined.insert(other.to_string());
+            }
+            let (name, attributes) = match item {
+                Item::Struct(one) => (&one.ident, &one.attrs),
+                Item::Enum(one) => (&one.ident, &one.attrs),
+                Item::Type(one) => (&one.ident, &one.attrs),
+                Item::Const(one) => (&one.ident, &one.attrs),
+                Item::Impl(one) => {
+                    if let syn::Type::Path(path) = &*one.self_ty
+                        && let Some(last) = path.path.segments.last()
+                    {
+                        implemented.insert(last.ident.to_string());
+                    }
+                    continue;
+                }
+                _ => continue,
+            };
+            let known = attributes.iter().all(|attribute| {
+                let path = attribute.path();
+                if path.is_ident("derive") {
+                    let mut built_in = true;
+                    let _ = attribute.parse_nested_meta(|meta| {
+                        built_in &= meta.path.get_ident().is_some_and(|ident| {
+                            crate::source::BUILTIN_DERIVES.contains(&ident.to_string().as_str())
+                        });
+                        Ok(())
+                    });
+                    built_in
+                } else {
+                    ["doc", "repr", "allow", "cfg", "must_use"]
+                        .iter()
+                        .any(|name| path.is_ident(name))
+                }
+            });
+            defined.insert(name.to_string());
+            if known {
+                items.insert(name.to_string(), item);
+            }
+        }
+        items.retain(|name, _| !implemented.contains(name));
+        Plain { items, defined }
+    }
+
+    /// Adds a type and the root's other types that it names, if all of them are plain.
+    fn take(&self, name: &str, taken: &mut Vec<String>) -> bool {
+        if taken.iter().any(|known| known == name) {
+            return true;
+        }
+        let Some(item) = self.items.get(name) else {
+            return false;
+        };
+        taken.push(name.to_string());
+        let mut names = Vec::new();
+        idents(quote::quote!(#item), &mut names);
+        let mut whole = true;
+        for other in names {
+            // A name of the root that isn't plain is a function, a static or a type with
+            // code of its own, and the logic can't take that.
+            if other != name && self.defined.contains(&other) {
+                whole &= self.take(&other, taken);
+            }
+        }
+        if !whole {
+            taken.retain(|known| known != name);
+        }
+        whole
+    }
+}
+
+fn idents(tokens: TokenStream, names: &mut Vec<String>) {
+    for tree in tokens {
+        match tree {
+            TokenTree::Ident(ident) => names.push(ident.to_string()),
+            TokenTree::Group(group) => idents(group.stream(), names),
+            _ => {}
+        }
+    }
 }
 
 /// The findings that the split itself adds: what keeps the logic from being built alone.
@@ -343,6 +499,21 @@ pub fn root_text(split: &Split, replay: Option<&str>) -> String {
         text.push('\n');
         for item in &split.reexports {
             text.push_str(item);
+            text.push('\n');
+        }
+    }
+    if !split.shared.is_empty() {
+        text.push_str(
+            "\n// From `src/lib.rs`: the types that the logic shares with the bindings.\n",
+        );
+        for item in &split.shared_uses {
+            text.push_str("#[allow(unused_imports)]\n");
+            text.push_str(item);
+            text.push('\n');
+        }
+        for shared in &split.shared {
+            text.push('\n');
+            text.push_str(&shared.text);
             text.push('\n');
         }
     }
@@ -671,6 +842,38 @@ pub const ADVICE: &[Advice] = &[
         rules: &["R107", "R117"],
     },
 ];
+
+#[cfg(test)]
+mod plain_tests {
+    use super::Plain;
+
+    #[test]
+    fn only_a_type_without_code_comes_along() {
+        let root: syn::File = syn::parse_str(
+            "#[repr(C)] #[derive(Clone, Copy)] pub struct Pair { a: Half, b: Half }
+             pub type Half = u16;
+             pub struct Busy(u8);
+             impl Busy { pub fn new() -> Busy { Busy(0) } }
+             pub struct Holder { busy: Busy }
+             #[derive(serde::Serialize)] pub struct Sent { a: u8 }
+             pub const LIMIT: u8 = 3;
+             pub fn limit() -> u8 { LIMIT }",
+        )
+        .unwrap();
+        let plain = Plain::of(&root);
+        // A type brings the root's other types that it names.
+        let mut taken = Vec::new();
+        assert!(plain.take("Pair", &mut taken));
+        assert_eq!(taken, ["Pair", "Half"]);
+        assert!(plain.take("LIMIT", &mut taken));
+        // One with an impl, a derive that needs a macro, or a field of such a type stays, and
+        // so does a function.
+        for name in ["Busy", "Holder", "Sent", "limit"] {
+            assert!(!plain.take(name, &mut taken), "{name}");
+        }
+        assert_eq!(taken, ["Pair", "Half", "LIMIT"]);
+    }
+}
 
 #[cfg(test)]
 mod advice_tests {

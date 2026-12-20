@@ -639,8 +639,11 @@ fn a_port_gets_a_root_and_a_replay_for_its_logic() {
     let outcome = preview(&["port-c"]);
     let root = content(&outcome, "src/rattle_port.rs");
     assert!(root.contains("`rattleify init` wrote"), "{root}");
+    // The C struct that both halves use comes along from `src/lib.rs`, with what it imports.
     assert!(
-        root.ends_with("pub mod port;\npub mod wide;\n\n#[cfg(test)]\nmod rattle_replay;\n"),
+        root.ends_with(
+            "pub mod port;\npub mod wide;\n\n// From `src/lib.rs`: the types that the logic shares with the bindings.\n#[allow(unused_imports)]\nuse std::ffi::c_int;\n\n/// A stretch of text as C lays it out: passed and returned by value.\n#[repr(C)]\n#[derive(Clone, Copy, Debug, Default, PartialEq)]\npub struct Span {\n    pub start: c_int,\n    pub len: c_int,\n}\n\n#[cfg(test)]\nmod rattle_replay;\n"
+        ),
         "{root}"
     );
     let replay = content(&outcome, "src/rattle_replay.rs");
@@ -740,9 +743,9 @@ fn the_replay_of_a_port_passes_under_rustc() {
     );
     let ran = Command::new(&tests).output().expect("the tests run");
     let shown = String::from_utf8_lossy(&ran.stdout);
-    // Seven tests replay the recording, and the logic has one of its own.
+    // Seven tests replay the recording, and the logic has two of its own.
     assert!(
-        shown.contains("test result: ok. 8 passed; 0 failed"),
+        shown.contains("test result: ok. 9 passed; 0 failed"),
         "{shown}"
     );
 }
@@ -756,11 +759,17 @@ fn a_port_of_c_can_be_joined_under_a_c_program() {
         serde_json::json!([
             "tally_rs",
             "tally_rs_test",
+            "tally_rs_allocator",
             "tally_rs_abi",
             "tally_rs_exports",
             "check_image",
             "check"
         ])
+    );
+    // Only a crate with a `main` gets an allocator from Rattle, so the port brings its own.
+    assert!(
+        content(&outcome, "src/rattle_allocator.rs")
+            .ends_with("#[global_allocator]\nstatic HEAP: heap::Heap = heap::Heap;\n")
     );
     let text = build["content"].as_str().unwrap();
     assert!(
@@ -773,7 +782,7 @@ fn a_port_of_c_can_be_joined_under_a_c_program() {
     );
     // The whole port has unsafe code, so it is built without proofs whatever was asked.
     assert!(
-        text.contains("name = \"tally_rs_abi\",\n    cc_deps = [],\n    crate_edition = \"2021\",\n    proved = False,"),
+        text.contains("name = \"tally_rs_abi\",\n    cc_deps = [],\n    crate_edition = \"2021\",\n    proved = False,\n    deps = [\":tally_rs_allocator\", \"@rattle//library/std\"],"),
         "{text}"
     );
     assert!(content(&outcome, "MODULE.bazel").contains("bazel_dep(name = \"rules_cc\""));

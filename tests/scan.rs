@@ -350,6 +350,9 @@ fn a_ports_recording_is_counted() {
     assert_eq!(port["language"], "C");
     assert_eq!(port["bridge"], "c-abi");
     assert_eq!(port["modules"], serde_json::json!(["port", "wide"]));
+    // The logic takes a C struct from `src/lib.rs`, which is plain enough to come along.
+    assert_eq!(port["shared_types"], serde_json::json!(["Span"]));
+    assert!(findings(one, "R701").is_empty());
     assert_eq!(port["bindings"], "needs-work");
     let recording = &port["recording"];
     assert_eq!(recording["file"], "cases.jsonl");
@@ -419,7 +422,7 @@ fn the_text_shows_a_ports_two_halves() {
         text.contains("Bindings: BLOCKED, with 5 blockers."),
         "{text}"
     );
-    assert!(text.contains("writes 9 of them as 4 tests"), "{text}");
+    assert!(text.contains("writes 11 of them as 6 tests"), "{text}");
     assert!(text.contains("In the bindings, which Rattle isn't to build"));
     // A blocker of the bindings isn't listed as one of the crate's.
     assert!(!text.contains("Blockers (Rattle refuses these)"), "{text}");
