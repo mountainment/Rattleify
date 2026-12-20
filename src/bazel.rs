@@ -79,6 +79,8 @@ pub struct Choices<'a> {
     pub proved: bool,
     /// Take a port that Rust Anything made as any other crate, bindings and all.
     pub whole: bool,
+    /// A C program to join a port of C under.
+    pub join: Option<&'a str>,
 }
 
 /// A file that `init` writes beside a crate's `BUILD.bazel`.
@@ -106,6 +108,8 @@ pub struct Logic<'a> {
     pub outside: Vec<String>,
     /// The module of tests that replay the recording, if there is one.
     pub replay: Option<&'a str>,
+    /// A C program in the package to join the whole port under, for a port of C.
+    pub join: Option<String>,
     /// The files to write: the root, and the replay.
     pub files: Vec<Generated>,
     pub notes: Vec<String>,
@@ -321,6 +325,66 @@ pub fn plan(package: &Package, scan: &Scan, choices: &Choices, logic: Option<Log
                 attributes,
             });
         }
+
+        // The whole port as C sees it, under a C program. Its bindings have unsafe code,
+        // so it is built without proofs, and no verdict covers a joined program.
+        if let Some(program) = logic.as_ref().and_then(|logic| logic.join.as_ref()) {
+            let abi = unique(format!("{name}_abi"), &mut taken);
+            let exports = unique(format!("{name}_exports"), &mut taken);
+            let stem = program
+                .rsplit('/')
+                .next()
+                .and_then(|file| file.split('.').next())
+                .unwrap_or("joined");
+            let joined = unique(identifier(stem), &mut taken);
+            let image = unique(format!("{joined}_image"), &mut taken);
+            let mut attributes = Vec::new();
+            let whole = target.root.replace('\\', "/");
+            if whole != "src/lib.rs" {
+                attributes.push(("root", Value::Text(whole)));
+            }
+            if package.edition != "2024" {
+                attributes.push(("crate_edition", Value::Text(package.edition.clone())));
+            }
+            attributes.push(("proved", Value::Flag(false)));
+            attributes.push(("cc_deps", Value::List(Vec::new())));
+            attributes.push(("deps", Value::List(copy(&deps))));
+            rules.push(Rule {
+                kind: "rattle_library",
+                name: abi.clone(),
+                attributes,
+            });
+            rules.push(Rule {
+                kind: "rattle_exports",
+                name: exports.clone(),
+                attributes: vec![("crate", Value::Text(format!(":{abi}")))],
+            });
+            rules.push(Rule {
+                kind: "cc_binary",
+                name: image.clone(),
+                attributes: vec![
+                    (
+                        "srcs",
+                        Value::Raw(format!("[{}] + glob([\"**/*.h\"])", quote(program))),
+                    ),
+                    (
+                        "deps",
+                        Value::List(vec![Entry::label(&format!(":{exports}"))]),
+                    ),
+                ],
+            });
+            rules.push(Rule {
+                kind: "rattle_join",
+                name: joined.clone(),
+                attributes: vec![
+                    ("crate", Value::Text(format!(":{abi}"))),
+                    ("image", Value::Text(format!(":{image}"))),
+                ],
+            });
+            notes.push(format!(
+                "`{abi}` is the whole port, bindings and all, built without proofs. `{joined}` is `{program}` with that port joined under it: `bazel run :{joined}` runs it. No verdict covers a joined program, and a port that allocates needs a `#[global_allocator]`, which Rattle gives only to a crate with a `main`."
+            ));
+        }
     }
     for rule in &mut rules {
         rule.attributes
@@ -528,15 +592,35 @@ pub fn rules_text(rules: &[Rule]) -> String {
 /// A whole `BUILD.bazel`.
 pub fn build_file(rules: &[Rule]) -> String {
     let kinds: BTreeSet<&str> = rules.iter().map(|rule| rule.kind).collect();
-    let kinds: Vec<String> = kinds.into_iter().map(quote).collect();
-    format!(
-        "# Written by `rattleify init` from Cargo.toml, for the rules of anthropics/rattle@{}.\n\nload({}, {})\n\n{}",
-        &RATTLE_COMMIT[..7],
+    let (c, rattle): (Vec<&str>, Vec<&str>) = kinds.into_iter().partition(|kind| is_c(kind));
+    let mut loads = format!(
+        "load({}, {})\n",
         quote(RULES_FILE),
-        kinds.join(", "),
+        rattle.into_iter().map(quote).collect::<Vec<_>>().join(", "),
+    );
+    // buildifier sorts loads by their file, and `@rattle` comes before `@rules_cc`.
+    for kind in c {
+        let _ = writeln!(
+            loads,
+            "load({}, {})",
+            quote(&format!("@rules_cc//cc:{kind}.bzl")),
+            quote(kind)
+        );
+    }
+    format!(
+        "# Written by `rattleify init` from Cargo.toml, for the rules of anthropics/rattle@{}.\n\n{loads}\n{}",
+        &RATTLE_COMMIT[..7],
         rules_text(rules),
     )
 }
+
+/// Whether a rule is one of `rules_cc`'s, which the module then has to depend on.
+pub fn is_c(kind: &str) -> bool {
+    kind.starts_with("cc_")
+}
+
+/// The version of `rules_cc` that Rattle's own module asks for at the commit above.
+pub const RULES_CC: &str = "0.2.18";
 
 #[cfg(test)]
 mod tests {

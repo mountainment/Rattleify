@@ -19,3 +19,4 @@
 {"fn": "tally_words", "args": ["a b"], "ok": 2}
 {"fn": "digits", "args": ["ten"], "error": "not a number"}
 {"class": "Tally", "ctor": [], "calls": [["add", [1]]], "results": [1]}
+{"fn": "ratio", "args": [-2147483648, -1], "error": "crash: SIGFPE"}

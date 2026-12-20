@@ -203,8 +203,8 @@ fn is_absolute(path: &str) -> bool {
     path.starts_with('/') || path.as_bytes().get(1) == Some(&b':')
 }
 
-fn module_file(rattle: &str) -> String {
-    format!(
+fn module_file(rattle: &str, with_c: bool) -> String {
+    let mut text = format!(
         "\"\"\"Builds the crates here with Rattle. Written by `rattleify init`.\"\"\"
 
 bazel_dep(name = \"rattle\")
@@ -217,7 +217,15 @@ local_path_override(
 )
 ",
         bazel::quote(rattle)
-    )
+    );
+    if with_c {
+        let _ = write!(
+            text,
+            "\n# For the C program that a port is joined under. Rattle's own module asks for this version.\nbazel_dep(name = \"rules_cc\", version = \"{}\")\n",
+            bazel::RULES_CC
+        );
+    }
+    text
 }
 
 fn bazelrc(rattle: &str) -> String {
@@ -470,12 +478,21 @@ pub fn run(module_root: &Path, crates: &[Crate], options: &Options) -> Result<Ou
 
     // The module's own files.
     let module = module_root.join("MODULE.bazel");
-    if writer.put(&module, module_file(&rattle.path), Vec::new())? != Action::Kept {
+    let with_c = crates
+        .iter()
+        .any(|one| one.plan.rules.iter().any(|rule| bazel::is_c(rule.kind)));
+    if writer.put(&module, module_file(&rattle.path, with_c), Vec::new())? != Action::Kept {
         // The note is about the folder that was just written. A file that was kept says
         // for itself where Rattle is.
         writer.notes.extend(rattle.note);
     } else {
         let kept = fs::read_to_string(&module).unwrap_or_default();
+        if with_c && !kept.contains("name = \"rules_cc\"") {
+            writer.notes.push(format!(
+                "`MODULE.bazel` doesn't name `rules_cc`, which the C program of `--join` needs: add `bazel_dep(name = \"rules_cc\", version = \"{}\")`.",
+                bazel::RULES_CC
+            ));
+        }
         if !kept.contains("name = \"rattle\"") {
             writer.notes.push(format!(
                 "`MODULE.bazel` doesn't name Rattle. It needs `bazel_dep(name = \"rattle\")` and a `local_path_override` whose `path` is `{}`.",
@@ -667,7 +684,7 @@ mod tests {
 
     #[test]
     fn a_module_file_says_where_rattle_is() {
-        let written = module_file("../rattle/rattle");
+        let written = module_file("../rattle/rattle", false);
         assert_eq!(overridden(&written).as_deref(), Some("../rattle/rattle"));
         let by_hand = "bazel_dep(name = \"rattle\")\nlocal_path_override(module_name=\"other\", path=\"/x\")\nlocal_path_override(\n    path = \"/srv/rattle/rattle\",\n    module_name = \"rattle\",\n)\n";
         assert_eq!(overridden(by_hand).as_deref(), Some("/srv/rattle/rattle"));
@@ -678,7 +695,7 @@ mod tests {
 
     #[test]
     fn the_module_names_rattles_folder() {
-        let module = module_file("../rattle/rattle");
+        let module = module_file("../rattle/rattle", false);
         assert!(module.contains("bazel_dep(name = \"rattle\")"), "{module}");
         assert!(
             module.contains("    path = \"../rattle/rattle\",\n"),

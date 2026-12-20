@@ -661,7 +661,7 @@ fn a_port_gets_a_root_and_a_replay_for_its_logic() {
             .unwrap()
             .contains("root = \"src/rattle_port.rs\"")
     );
-    assert!(notes(&outcome).contains("replays 18 of the 21 cases"));
+    assert!(notes(&outcome).contains("replays 18 of the 22 cases"));
     assert!(
         !Path::new(FIXTURES)
             .join("port-c/src/rattle_port.rs")
@@ -744,5 +744,49 @@ fn the_replay_of_a_port_passes_under_rustc() {
     assert!(
         shown.contains("test result: ok. 8 passed; 0 failed"),
         "{shown}"
+    );
+}
+
+#[test]
+fn a_port_of_c_can_be_joined_under_a_c_program() {
+    let outcome = preview(&["port-c", "--join", "check.c"]);
+    let build = file(&outcome, "BUILD.bazel");
+    assert_eq!(
+        build["rules"],
+        serde_json::json!([
+            "tally_rs",
+            "tally_rs_test",
+            "tally_rs_abi",
+            "tally_rs_exports",
+            "check_image",
+            "check"
+        ])
+    );
+    let text = build["content"].as_str().unwrap();
+    assert!(
+        text.contains("load(\"@rules_cc//cc:cc_binary.bzl\", \"cc_binary\")"),
+        "{text}"
+    );
+    assert!(
+        text.contains("srcs = [\"check.c\"] + glob([\"**/*.h\"]),"),
+        "{text}"
+    );
+    // The whole port has unsafe code, so it is built without proofs whatever was asked.
+    assert!(
+        text.contains("name = \"tally_rs_abi\",\n    cc_deps = [],\n    crate_edition = \"2021\",\n    proved = False,"),
+        "{text}"
+    );
+    assert!(content(&outcome, "MODULE.bazel").contains("bazel_dep(name = \"rules_cc\""));
+    assert!(notes(&outcome).contains("No verdict covers a joined program"));
+
+    // Bindings that need macros can't be joined, and a missing file isn't.
+    let other = preview(&["port-js", "--join", "check.c"]);
+    assert!(notes(&other).contains("`--join` is for a port of C"));
+    assert!(!content(&other, "MODULE.bazel").contains("rules_cc"));
+    let missing = preview(&["port-c", "--join", "nothing.c"]);
+    assert!(notes(&missing).contains("has no such file"));
+    assert_eq!(
+        file(&missing, "BUILD.bazel")["rules"],
+        serde_json::json!(["tally_rs", "tally_rs_test"])
     );
 }

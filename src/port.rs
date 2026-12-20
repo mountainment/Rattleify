@@ -612,3 +612,81 @@ mod tests {
         assert_eq!(language_name("cobol"), "cobol");
     }
 }
+
+/// A rule for whoever writes a port's logic, so that Rattle can build it.
+#[derive(Debug, serde::Serialize)]
+pub struct Advice {
+    /// One line for `rust/RULES.md`, where Rust Anything keeps the rules that every agent
+    /// gets. It has no quotes, so that it can go on a command line as it is.
+    pub text: &'static str,
+    /// The rules of `rattleify scan` that check it.
+    pub rules: &'static [&'static str],
+}
+
+pub const ADVICE: &[Advice] = &[
+    Advice {
+        text: "This port is to be built by Rattle as well: keep src/port.rs and the modules it uses to plain safe Rust with std alone, and run rattleify scan on the crate before calling a unit done.",
+        rules: &[],
+    },
+    Advice {
+        text: "The logic names no outside crate. Rattle has no package manager, so what a crate would do is written with std in src/port.rs or in a module of this crate.",
+        rules: &["R702", "R003"],
+    },
+    Advice {
+        text: "The logic uses nothing that src/lib.rs defines. A helper that both halves need goes in a module of its own, which the bindings call.",
+        rules: &["R701"],
+    },
+    Advice {
+        text: "No unsafe, static mut, union, extern block, inline assembly, core::arch call or global allocator in the logic.",
+        rules: &["R101", "R102", "R105", "R106", "R113", "R401", "R402"],
+    },
+    Advice {
+        text: "No attribute or derive that needs a procedural macro in the logic. The derives that work are Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq and PartialOrd.",
+        rules: &["R108", "R109"],
+    },
+    Advice {
+        text: "Integer overflow always panics under Rattle, and a panic ends the process. Where the original wraps, saturates or checks, say so with wrapping_, saturating_ or checked_ methods, and return a Result for an error that the original raises.",
+        rules: &["R301"],
+    },
+    Advice {
+        text: "Nothing in the logic waits on unwinding: no catch_unwind, no panic hook, no destructor that has to run after a panic.",
+        rules: &["R301", "R304"],
+    },
+    Advice {
+        text: "No std::process::Command, no setting of environment variables, no timed wait on a Condvar, no Rc::new_cyclic and no Ref::map in the logic. The std of Rattle has none of them.",
+        rules: &["R201", "R202", "R203", "R204", "R205"],
+    },
+    Advice {
+        text: "A type that implements Iterator writes next, and at most size_hint besides.",
+        rules: &["R115", "R404"],
+    },
+    Advice {
+        text: "For keys that come from input, use BTreeMap and BTreeSet. Under Rattle, HashMap::new has a fixed seed.",
+        rules: &["R302"],
+    },
+    Advice {
+        text: "No include_bytes, and no r# before a name that is not a keyword.",
+        rules: &["R107", "R117"],
+    },
+];
+
+#[cfg(test)]
+mod advice_tests {
+    use super::ADVICE;
+    use crate::rules;
+
+    #[test]
+    fn each_line_goes_on_a_command_line_as_it_is() {
+        for advice in ADVICE {
+            assert!(
+                !advice.text.contains(['\'', '"', '`', '$', '\\', '!', '\n']),
+                "{}",
+                advice.text
+            );
+            for id in advice.rules {
+                // Panics for an id that the catalog doesn't have.
+                rules::rule(id);
+            }
+        }
+    }
+}

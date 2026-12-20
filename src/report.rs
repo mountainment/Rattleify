@@ -448,6 +448,44 @@ pub fn wrapped(out: &mut String, first: &str, rest: &str, text: &str) {
     out.push('\n');
 }
 
+/// The rules for a port's logic, as lines for `rust/RULES.md` or as commands that add them.
+pub fn advice(repository: Option<&str>) -> String {
+    let mut out = String::new();
+    if let Some(repository) = repository {
+        let repository = if repository.contains(' ') {
+            format!("'{repository}'")
+        } else {
+            repository.to_string()
+        };
+        for advice in crate::port::ADVICE {
+            let _ = writeln!(
+                out,
+                "rust-anything rules {repository} --add '{}'",
+                advice.text
+            );
+        }
+        return out;
+    }
+    wrapped(
+        &mut out,
+        "",
+        "",
+        "Rules for whoever writes a port, so that Rattle can build its logic. Rust Anything keeps a repository's port rules in `rust/RULES.md` and gives them to every agent. `rattleify port-rules --commands <repo>` prints the commands that add these.",
+    );
+    for advice in crate::port::ADVICE {
+        out.push('\n');
+        wrapped(&mut out, "- ", "  ", advice.text);
+        if !advice.rules.is_empty() {
+            let _ = writeln!(
+                out,
+                "  `rattleify scan` checks it: {}",
+                advice.rules.join(", ")
+            );
+        }
+    }
+    out
+}
+
 pub fn rule_list() -> String {
     let mut out = String::new();
     for severity in Severity::ALL {

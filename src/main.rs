@@ -89,6 +89,9 @@ enum Action {
         /// Set up a port that Rust Anything made as one crate, bindings and all, not its logic alone
         #[arg(long)]
         whole: bool,
+        /// For a port of C: also build the whole port, and join it under this C program, a file in the port's folder
+        #[arg(long, value_name = "C_FILE", conflicts_with = "whole")]
+        join: Option<String>,
         /// Replace this one file if it is already there with other contents, and keep the rest. Give it once for each file
         #[arg(long, value_name = "FILE")]
         replace: Vec<PathBuf>,
@@ -99,6 +102,18 @@ enum Action {
         #[arg(long)]
         dry_run: bool,
         /// Print what was done, or with `--dry-run` what would be, as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print rules for whoever writes a port, so that Rattle can build its logic
+    ///
+    /// Rust Anything keeps a repository's port rules in `rust/RULES.md` and gives them to
+    /// every agent that ports a unit. These lines are for that file.
+    PortRules {
+        /// Print a `rust-anything rules REPO --add` command for each rule
+        #[arg(long, value_name = "REPO")]
+        commands: Option<String>,
+        /// Print the rules as JSON
         #[arg(long)]
         json: bool,
     },
@@ -165,6 +180,7 @@ fn run(command: Action) -> Result<(String, u8), String> {
             no_default_features,
             unproved,
             whole,
+            join,
             replace,
             force,
             dry_run,
@@ -176,6 +192,7 @@ fn run(command: Action) -> Result<(String, u8), String> {
                 default_features: !no_default_features,
                 proved: !unproved,
                 whole,
+                join,
                 options: init::Options {
                     rattle,
                     replace,
@@ -187,6 +204,14 @@ fn run(command: Action) -> Result<(String, u8), String> {
                 as_json(&outcome)
             } else {
                 init::text(&outcome)
+            };
+            Ok((text, 0))
+        }
+        Action::PortRules { commands, json } => {
+            let text = if json {
+                as_json(port::ADVICE)
+            } else {
+                report::advice(commands.as_deref())
             };
             Ok((text, 0))
         }
@@ -236,6 +261,7 @@ fn scan(path: &Path, with_dependencies: bool, whole: bool) -> Result<Report, Str
         default_features: true,
         proved: true,
         whole,
+        join: None,
     };
     let dirs = manifest::discover(path)?;
     let mut crates = Vec::new();
@@ -324,7 +350,7 @@ fn scan_package(dir: &Path, choices: &Choices) -> Result<Scanned, String> {
     };
     let (plan, mut port) = match ported {
         Some((port, split)) => {
-            let (logic, report) = logic_of(&package, port, &split);
+            let (logic, report) = logic_of(&package, port, &split, choices.join);
             let modules: Vec<(String, PathBuf)> = split
                 .modules
                 .iter()
@@ -420,6 +446,7 @@ fn logic_of<'a>(
     package: &manifest::Package,
     port: port::Port,
     split: &port::Split,
+    join: Option<&str>,
 ) -> (bazel::Logic<'a>, PortReport) {
     let folder = package
         .targets
@@ -464,8 +491,31 @@ fn logic_of<'a>(
             content: port::root_text(split, replay_module),
         },
     );
+    // Only C's bindings are plain enough for Rattle to build: the others need macros.
+    let joined = match (join, port.bridge.as_deref()) {
+        (Some(program), Some("c-abi")) => {
+            let program = program.replace('\\', "/");
+            if package.dir.join(&program).is_file() {
+                Some(program)
+            } else {
+                notes.push(format!(
+                    "`--join {program}`: the port's folder has no such file, so nothing was joined."
+                ));
+                None
+            }
+        }
+        (Some(_), bridge) => {
+            notes.push(format!(
+                "`--join` is for a port of C, whose bindings are plain C functions. This port's are `{}`, which Rattle can't build, so nothing was joined.",
+                bridge.unwrap_or("unknown")
+            ));
+            None
+        }
+        (None, _) => None,
+    };
     let logic = bazel::Logic {
         root: below(port::ROOT_FILE),
+        join: joined,
         outside: split.outside.iter().map(|one| one.name.clone()).collect(),
         replay: replay_module,
         files,
@@ -513,6 +563,7 @@ struct InitArguments {
     default_features: bool,
     proved: bool,
     whole: bool,
+    join: Option<String>,
     options: init::Options,
 }
 
@@ -525,6 +576,7 @@ fn init(arguments: &InitArguments) -> Result<init::Outcome, String> {
         default_features: arguments.default_features,
         proved: arguments.proved,
         whole: arguments.whole,
+        join: arguments.join.as_deref(),
     };
     let mut scanned = Vec::new();
     for dir in dirs {

@@ -346,11 +346,11 @@ fn a_ports_recording_is_counted() {
     assert_eq!(port["bindings"], "needs-work");
     let recording = &port["recording"];
     assert_eq!(recording["file"], "cases.jsonl");
-    assert_eq!(recording["cases"], 21);
+    assert_eq!(recording["cases"], 22);
     assert_eq!(recording["replayed"], 18);
     assert_eq!(recording["tests"], 7);
     let skipped = recording["skipped"].as_array().unwrap();
-    assert_eq!(skipped.len(), 3, "{skipped:#?}");
+    assert_eq!(skipped.len(), 4, "{skipped:#?}");
     assert!(skipped.iter().all(|one| one["cases"] == 1));
 
     let rules = one["build_rules"].as_str().unwrap();
@@ -408,4 +408,30 @@ fn the_text_shows_a_ports_two_halves() {
     assert!(text.contains("In the bindings, which Rattle isn't to build"));
     // A blocker of the bindings isn't listed as one of the crate's.
     assert!(!text.contains("Blockers (Rattle refuses these)"), "{text}");
+}
+
+#[test]
+fn port_rules_come_as_lines_commands_or_json() {
+    let lines = run(&["port-rules"]);
+    assert_eq!(lines.status.code(), Some(0));
+    let text = String::from_utf8_lossy(&lines.stdout).into_owned();
+    assert!(
+        text.contains("- The logic names no outside crate."),
+        "{text}"
+    );
+    assert!(text.contains("`rattleify scan` checks it: R701"), "{text}");
+
+    let commands = run(&["port-rules", "--commands", "my repo"]);
+    let text = String::from_utf8_lossy(&commands.stdout).into_owned();
+    let rules: Value =
+        serde_json::from_slice(&run(&["port-rules", "--json"]).stdout).expect("JSON");
+    let rules = rules.as_array().expect("a list");
+    assert_eq!(text.lines().count(), rules.len());
+    for (line, rule) in text.lines().zip(rules) {
+        let rule = rule["text"].as_str().unwrap();
+        assert_eq!(
+            line,
+            format!("rust-anything rules 'my repo' --add '{rule}'")
+        );
+    }
 }

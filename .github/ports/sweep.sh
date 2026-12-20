@@ -32,7 +32,7 @@ why() {
 table=""
 details=""
 row() { table+="$1"$'\n'; }
-row "port | from | logic | build | replay"
+row "port | from | logic | Rattle build | replay under Rattle | the same replay under rustc"
 index=0
 built=0
 passed=0
@@ -45,12 +45,12 @@ for manifest in $(find demo -name Cargo.toml -not -path '*/target/*' | sort); do
 
     report=$("$rattleify" scan "$dir" --json 2> "$logs/scan.err")
     if [ -z "$report" ]; then
-        row "$name | ? | scan failed: $(head -c 150 "$logs/scan.err") | - | -"
+        row "$name | ? | scan failed: $(head -c 150 "$logs/scan.err") | - | - | -"
         continue
     fi
     one=$(echo "$report" | jq '.crates[0]')
     if [ "$(echo "$one" | jq '.port != null')" != true ]; then
-        row "$name | ? | not seen as a port | - | -"
+        row "$name | ? | not seen as a port | - | - | -"
         continue
     fi
     language=$(echo "$one" | jq -r '.port.language // "?"')
@@ -58,20 +58,30 @@ for manifest in $(find demo -name Cargo.toml -not -path '*/target/*' | sort); do
     outside=$(echo "$one" | jq -r '[.port.outside_crates[].name] | join(", ")')
     cases=$(echo "$one" | jq -r '.port.recording.cases // 0')
     replayed=$(echo "$one" | jq -r '.port.recording.replayed // 0')
+    edition=$(echo "$one" | jq -r '.edition')
+    flags=(--force)
     if [ "$verdict" = blocked ]; then
         rules=$(echo "$one" | jq -r '[.findings[] | select(.part != "bindings" and .severity == "blocker") | .rule] | unique | join(" ")')
-        row "$name | $language | blocked: $rules | - | -"
-        continue
+        if [ "$rules" = R701 ] && [ "$language" = C ]; then
+            # The logic uses a type that the C bindings define, so the crate goes as one.
+            # Its bindings have unsafe code, so it is built without proofs in either mode.
+            verdict="whole crate, without proofs (R701)"
+            flags+=(--whole)
+            [ "$mode" = unproved ] || flags+=(--unproved)
+            replayed=0
+        else
+            what=$(echo "$one" | jq -r '[.findings[] | select(.part != "bindings" and .severity == "blocker") | .message] | unique | .[0:3] | join(", ")' | cut -c1-90)
+            row "$name | $language | blocked: $rules ($what) | - | - | -"
+            continue
+        fi
     fi
     if [ -n "$outside" ]; then
-        row "$name | $language | names $outside | - | -"
+        row "$name | $language | names $outside | - | - | -"
         continue
     fi
-
-    flags=(--force)
     [ "$mode" = unproved ] && flags+=(--unproved)
     if ! "$rattleify" init "$dir" "${flags[@]}" > "$logs/init.log" 2>&1; then
-        row "$name | $language | init failed | - | -"
+        row "$name | $language | init failed | - | - | -"
         continue
     fi
     log="$logs/$(echo "$name" | tr '/' '_')"
@@ -82,27 +92,51 @@ for manifest in $(find demo -name Cargo.toml -not -path '*/target/*' | sort); do
     else
         build="FAILED ($?) in $((SECONDS - start))s"
         details+="$name: build"$'\n'"$(why "$log.build")"$'\n'
-        row "$name | $language | $verdict | $build | -"
+        row "$name | $language | $verdict | $build | - | -"
         continue
     fi
     if [ "$replayed" = 0 ]; then
-        row "$name | $language | $verdict | $build | no cases ($cases recorded)"
+        skipped=$(echo "$one" | jq -r '[.port.recording.skipped[]? | "\(.cases) \(.reason)"] | .[0:2] | join("; ")' | cut -c1-200)
+        [ "$cases" != 0 ] && details+="$name: none of $cases cases replayed: $skipped"$'\n'
+        row "$name | $language | $verdict | $build | none of $cases cases | -"
         continue
+    fi
+    # The same tests under rustc, to tell a difference of Rattle's from one of the replay's.
+    if rustc --edition "$edition" --test "$dir/src/rattle_port.rs" -o "$log.rustc" > "$log.rustc.build" 2>&1; then
+        "$log.rustc" > "$log.rustc.out" 2>&1
+        under_rustc=$(grep -o -E '[0-9]+ passed; [0-9]+ failed' "$log.rustc.out" | tail -n 1)
+    else
+        under_rustc="didn't compile"
+        details+="$name: rustc"$'\n'"$(grep -E '^error' -A 3 "$log.rustc.build" | head -n 6 | cut -c1-230)"$'\n'
     fi
     if timeout 900 bazel test "//$dir/..." --test_output=all > "$log.test" 2>&1; then
         replay="ok: $(grep -o -E '[0-9]+ passed, [0-9]+ failed' "$log.test" | tail -n 1), $replayed of $cases cases"
         passed=$((passed + 1))
     else
         replay="FAILED: $(grep -o -E '[0-9]+ passed, [0-9]+ failed' "$log.test" | tail -n 1), $replayed of $cases cases"
-        details+="$name: replay"$'\n'"$(grep -E '^(failed|FAILED|error|ERROR)|differs|panicked|line [0-9]+' "$log.test" | head -n 6 | cut -c1-230)"$'\n'
+        details+="$name: replay under Rattle"$'\n'"$(grep -E 'differs|fails where|gives a result where|FAILED +[a-z_]' "$log.test" | sort -u | head -n 8 | cut -c1-200)"$'\n'
+        details+="$name: the same under rustc: $(grep -E '^test .* FAILED' "$log.rustc.out" | head -n 8 | cut -c1-80 | tr '\n' ' ')"$'\n'
     fi
-    row "$name | $language | $verdict | $build | $replay"
+    row "$name | $language | $verdict | $build | $replay | $under_rustc"
 done
 
 echo "$table"
 echo "$details"
 encode() { sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g'; }
-echo "::notice title=Real ports, $mode ($((shard + 1)) of $of): $built built, $passed replayed::$(echo "$table" | encode)"
+# A note holds about 4,000 characters, and a step shows ten of each kind.
+notes() {
+    local level="$1" title="$2" text="$3" part=1 chunk="" line
+    while IFS= read -r line; do
+        if [ $((${#chunk} + ${#line})) -gt 3300 ]; then
+            echo "::$level title=$title, part $part::$(printf '%s' "$chunk" | encode)"
+            part=$((part + 1))
+            chunk=""
+        fi
+        chunk+="$line"$'\n'
+    done <<< "$text"
+    [ -n "$chunk" ] && echo "::$level title=$title, part $part::$(printf '%s' "$chunk" | encode)"
+}
+notes notice "Real ports, $mode ($((shard + 1)) of $of): $built built, $passed replayed" "$table"
 if [ -n "$details" ]; then
-    echo "::warning title=Real ports, $mode ($((shard + 1)) of $of): what failed::$(echo "$details" | head -c 12000 | encode)"
+    notes warning "Real ports, $mode ($((shard + 1)) of $of): what differed" "$details"
 fi

@@ -2,7 +2,7 @@
 {"fn": "titleCase", "args": [""], "ok": ""}
 {"fn": "countLabels", "args": [{"a": 1, "b": [1, 2]}], "ok": 2}
 {"fn": "countLabels", "args": [["x", "y", "z"]], "ok": 3}
-{"fn": "countLabels", "args": [{"$undefined": true}], "ok": 0}
+{"fn": "countLabels", "args": [{"a": 1}], "ok": 1, "stdout": "counted\n", "post": true}
 {"fn": "pick", "args": [["a", "b"], 1], "ok": "b"}
 {"fn": "pick", "args": [["a", "b"], 7], "ok": null}
 {"fn": "pick", "args": [["a", "b"], {"$num": "NaN"}], "ok": {"$undefined": true}}

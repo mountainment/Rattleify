@@ -221,6 +221,15 @@ fn check(function: &Function, case: &Value, line: usize) -> Result<Check, String
     if given.len() > function.params.len() {
         return Err("more arguments than the port's function takes".to_string());
     }
+    if ["args_after", "stdout", "post"]
+        .iter()
+        .any(|key| case.get(key).is_some())
+    {
+        return Err(
+            "the call changed an argument or printed, which a check of its result doesn't show"
+                .to_string(),
+        );
+    }
     let mut arguments = Vec::new();
     for (index, (name, kind)) in function.params.iter().enumerate() {
         let value = given
@@ -251,7 +260,14 @@ fn check(function: &Function, case: &Value, line: usize) -> Result<Check, String
             "check"
         };
         (format!("{helper}({call}, {want}, {line});"), false)
-    } else if case.get("error").is_some() {
+    } else if let Some(error) = case.get("error") {
+        // Where the C original crashed, its behavior was undefined, and a port has its own.
+        if error
+            .as_str()
+            .is_some_and(|text| text.starts_with("crash:"))
+        {
+            return Err("the original crashed there, which a port isn't held to".to_string());
+        }
         if function.fallible {
             (format!("check_err({call}, {line});"), false)
         } else {
@@ -439,11 +455,23 @@ fn literal(kind: &Kind, value: &Value) -> Result<String, String> {
             }
         }
         Kind::Int(name) => {
+            // Python's and Ruby's integers come as digits once they pass 64 bits, and JS's
+            // BigInt always does.
+            let digits = match marker {
+                Some((key, Value::String(digits))) if key == "$int" || key == "$bigint" => {
+                    serde_json::from_str::<Value>(digits).ok()
+                }
+                Some(_) => return Err(unfit("an integer")),
+                None => None,
+            };
+            let value = digits.as_ref().unwrap_or(value);
             let number = match (value.as_i64(), value.as_u64(), value.as_f64()) {
                 (Some(number), _, _) => format!("{number}i64"),
                 (_, Some(number), _) => format!("{number}u64"),
                 // JSON has one kind of number, so a whole one may come with a fraction.
-                (_, _, Some(number)) if number.fract() == 0.0 && number.abs() < 9.0e15 => {
+                (_, _, Some(number))
+                    if digits.is_none() && number.fract() == 0.0 && number.abs() < 9.0e15 =>
+                {
                     format!("{}i64", number as i64)
                 }
                 _ => return Err(unfit("an integer")),
@@ -485,6 +513,7 @@ fn literal(kind: &Kind, value: &Value) -> Result<String, String> {
         )),
         Kind::TextRef => Ok(quoted(value.as_str().ok_or_else(|| unfit("a `&str`"))?)),
         Kind::Bytes => {
+            let value = bytes_of(marker).unwrap_or(value);
             let bytes: Vec<String> = match value {
                 Value::String(text) => text.bytes().map(|byte| format!("{byte}u8")).collect(),
                 Value::Array(items) => items
@@ -505,6 +534,10 @@ fn literal(kind: &Kind, value: &Value) -> Result<String, String> {
             })
         }
         Kind::List(inner) | Kind::Slice(inner) => {
+            let value = match &**inner {
+                Kind::Int(name) if name == "u8" => bytes_of(marker).unwrap_or(value),
+                _ => value,
+            };
             let items: Vec<String> = match (value, &**inner) {
                 // A C string, or bytes that were recorded as text.
                 (Value::String(text), Kind::Int(name)) if name == "u8" => {
@@ -529,7 +562,10 @@ fn literal(kind: &Kind, value: &Value) -> Result<String, String> {
         }
         Kind::Ref(inner) => Ok(format!("&{}", literal(inner, value)?)),
         Kind::Tuple(parts) => {
-            let items = value
+            // Python's tuples come under a marker, to tell them from its lists.
+            let items = marker
+                .filter(|(key, _)| *key == "$tuple")
+                .map_or(value, |(_, items)| items)
                 .as_array()
                 .filter(|items| items.len() == parts.len())
                 .ok_or_else(|| unfit("a tuple"))?;
@@ -540,15 +576,11 @@ fn literal(kind: &Kind, value: &Value) -> Result<String, String> {
                 .collect::<Result<_, _>>()?;
             Ok(format!("({},)", items.join(", ")))
         }
-        Kind::Json => {
-            if has_marker(value) {
-                return Err(unfit("JSON"));
-            }
-            Ok(format!(
-                "serde_json::from_str::<serde_json::Value>({}).unwrap()",
-                quoted(&value.to_string())
-            ))
-        }
+        // A `Value` carries Rust Anything's markers as they are written.
+        Kind::Json => Ok(format!(
+            "serde_json::from_str::<serde_json::Value>({}).unwrap()",
+            quoted(&value.to_string())
+        )),
         Kind::Unit => {
             if value.is_null() || marker.is_some_and(|(key, _)| key == "$undefined") {
                 Ok("()".to_string())
@@ -559,15 +591,11 @@ fn literal(kind: &Kind, value: &Value) -> Result<String, String> {
     }
 }
 
-/// Whether a value holds one of Rust Anything's `$` markers, at any depth.
-fn has_marker(value: &Value) -> bool {
-    match value {
-        Value::Array(items) => items.iter().any(has_marker),
-        Value::Object(object) => {
-            object.keys().any(|key| key.starts_with('$')) || object.values().any(has_marker)
-        }
-        _ => false,
-    }
+/// The list in a marker for bytes, as a `Uint8Array` or a `Buffer` is recorded.
+fn bytes_of<'a>(marker: Option<(&String, &'a Value)>) -> Option<&'a Value> {
+    marker
+        .filter(|(key, _)| matches!(key.as_str(), "$bytes" | "$buffer"))
+        .map(|(_, list)| list)
 }
 
 /// A Rust string literal.
@@ -802,9 +830,27 @@ mod tests {
         let bytes = Kind::Maybe(Box::new(Kind::Bytes));
         assert_eq!(written(&bytes, r#""Hi""#), "Some(&[72u8, 105u8][..])");
         assert_eq!(written(&bytes, "null"), "None");
+        let pair = Kind::Tuple(vec![Kind::Bool, Kind::Float("f64".into())]);
+        assert_eq!(
+            written(&pair, r#"{"$tuple": [true, 2]}"#),
+            "(true, (2.0f64),)"
+        );
         let list = Kind::List(Box::new(Kind::Bool));
         assert_eq!(written(&list, "[true, false]"), "vec![true, false]");
         assert_eq!(written(&list, "[]"), "Vec::new()");
-        assert!(literal(&Kind::Json, &value(r#"{"a": {"$num": "NaN"}}"#)).is_err());
+        assert_eq!(
+            written(&Kind::Json, r#"{"a": {"$num": "NaN"}}"#),
+            "serde_json::from_str::<serde_json::Value>(\"{\\\"a\\\":{\\\"$num\\\":\\\"NaN\\\"}}\").unwrap()"
+        );
+        assert_eq!(
+            written(&Kind::Bytes, r#"{"$bytes": [1, 255]}"#),
+            "&[1u8, 255u8][..]"
+        );
+        let wide = Kind::Int("i64".into());
+        assert_eq!(
+            written(&wide, r#"{"$int": "-9223372036854775808"}"#),
+            "(-9223372036854775808i64 as i64)"
+        );
+        assert!(literal(&wide, &value(r#"{"$int": "99999999999999999999999"}"#)).is_err());
     }
 }
