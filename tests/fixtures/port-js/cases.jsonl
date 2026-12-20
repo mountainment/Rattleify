@@ -7,3 +7,5 @@
 {"fn": "pick", "args": [["a", "b"], 7], "ok": null}
 {"fn": "pick", "args": [["a", "b"], {"$num": "NaN"}], "ok": {"$undefined": true}}
 {"fn": "describe", "args": [["a", "b"]], "ok": "a, b"}
+{"fn": "summary", "args": [["b", "a"]], "ok": {"count": 2, "first": "b", "all": ["b", "a"]}}
+{"fn": "summary", "args": [[]], "ok": {"all": [], "count": 0, "first": null}}

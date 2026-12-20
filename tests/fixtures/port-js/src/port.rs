@@ -27,6 +27,15 @@ pub fn pick(labels: Vec<String>, at: f64) -> Option<String> {
     labels.get(to_index(at)?).cloned()
 }
 
+/// Port of `summary`: what the labels are, as an object.
+pub fn summary(labels: Vec<String>) -> Value {
+    serde_json::json!({
+        "count": labels.len(),
+        "first": labels.first(),
+        "all": labels,
+    })
+}
+
 /// Port of `describe`.
 pub async fn describe(labels: Vec<String>) -> String {
     labels.join(", ")

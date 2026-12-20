@@ -828,6 +828,8 @@ fn dependency(
     } else {
         classify(&name, &features, default_features)
     };
+    features.sort();
+    features.dedup();
     Dependency {
         rename: (name != key).then(|| key.to_string()),
         key: key.to_string(),
@@ -837,6 +839,7 @@ fn dependency(
         class,
         note,
         optional,
+        features,
     }
 }
 

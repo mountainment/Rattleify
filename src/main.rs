@@ -17,6 +17,7 @@ mod replay;
 mod report;
 mod rules;
 mod source;
+mod standin;
 
 use bazel::Choices;
 use clap::{Parser, Subcommand};
@@ -92,6 +93,9 @@ enum Action {
         /// For a port of C: also build the whole port, and join it under this C program, a file in the port's folder
         #[arg(long, value_name = "C_FILE", conflicts_with = "whole")]
         join: Option<String>,
+        /// Don't write a stand-in for an outside crate that a port's logic names, such as `serde_json`
+        #[arg(long)]
+        no_stand_ins: bool,
         /// Replace this one file if it is already there with other contents, and keep the rest. Give it once for each file
         #[arg(long, value_name = "FILE")]
         replace: Vec<PathBuf>,
@@ -181,6 +185,7 @@ fn run(command: Action) -> Result<(String, u8), String> {
             unproved,
             whole,
             join,
+            no_stand_ins,
             replace,
             force,
             dry_run,
@@ -193,6 +198,7 @@ fn run(command: Action) -> Result<(String, u8), String> {
                 proved: !unproved,
                 whole,
                 join,
+                stand_ins: !no_stand_ins,
                 options: init::Options {
                     rattle,
                     replace,
@@ -262,6 +268,7 @@ fn scan(path: &Path, with_dependencies: bool, whole: bool) -> Result<Report, Str
         proved: true,
         whole,
         join: None,
+        stand_ins: true,
     };
     let dirs = manifest::discover(path)?;
     let mut crates = Vec::new();
@@ -539,6 +546,9 @@ fn logic_of<'a>(
             .map(|one| OutsideCrate {
                 name: one.name.clone(),
                 first: format!("{}:{}", one.file, one.line),
+                stand_in: package.dependencies.iter().any(|dependency| {
+                    dependency.key.replace('-', "_") == one.name && standin::stands_in(dependency)
+                }),
             })
             .collect(),
         root: port::ROOT_FILE,
@@ -564,6 +574,7 @@ struct InitArguments {
     proved: bool,
     whole: bool,
     join: Option<String>,
+    stand_ins: bool,
     options: init::Options,
 }
 
@@ -577,6 +588,7 @@ fn init(arguments: &InitArguments) -> Result<init::Outcome, String> {
         proved: arguments.proved,
         whole: arguments.whole,
         join: arguments.join.as_deref(),
+        stand_ins: arguments.stand_ins,
     };
     let mut scanned = Vec::new();
     for dir in dirs {

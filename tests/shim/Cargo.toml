@@ -1,0 +1,25 @@
+# Differential tests for the `serde_json` stand-in in `shims/serde_json`.
+#
+# This package is not part of the main crate or of any workspace. Its library *is* the
+# stand-in (same source file that Rattle builds), and the real `serde_json` is a renamed
+# dev-dependency, so each test can run the same steps through both and compare.
+[package]
+name = "serde-json-shim-tests"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+name = "serde_json"
+path = "../../shims/serde_json/src/lib.rs"
+
+[features]
+default = ["preserve_order"]
+# Same meaning as the real crate's feature: objects keep insertion order.
+# Off: objects are kept sorted by key, as the real crate's `BTreeMap` is.
+preserve_order = []
+
+[dev-dependencies]
+real = { package = "serde_json", version = "1", features = ["preserve_order", "float_roundtrip"] }

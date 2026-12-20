@@ -9,6 +9,7 @@ on:
     branches: [main, "work/**"]
     paths:
       - "src/**"
+      - "shims/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/ports/**"

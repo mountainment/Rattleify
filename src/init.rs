@@ -6,6 +6,7 @@
 
 use crate::bazel::{self, Plan};
 use crate::rules::RATTLE_COMMIT;
+use crate::standin;
 use serde::Serialize;
 use std::fmt::Write;
 use std::fs;
@@ -351,13 +352,23 @@ struct Writer<'a> {
 
 impl Writer<'_> {
     fn shown(&self, path: &Path) -> String {
-        relative(self.module_root, path.parent().unwrap_or(Path::new(".")))
+        // A folder that isn't there yet is named from the nearest one that is.
+        let mut folder = path.parent().unwrap_or(Path::new("."));
+        let mut below = vec![path.file_name().unwrap_or_default().to_string_lossy()];
+        while !folder.is_dir()
+            && let (Some(parent), Some(name)) = (folder.parent(), folder.file_name())
+        {
+            below.push(name.to_string_lossy());
+            folder = parent;
+        }
+        below.reverse();
+        let below = below.join("/");
+        relative(self.module_root, folder)
             .map(|folder| {
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
                 if folder == "." {
-                    name.into_owned()
+                    below
                 } else {
-                    format!("{folder}/{name}")
+                    format!("{folder}/{below}")
                 }
             })
             .unwrap_or_else(|| plain(path))
@@ -366,6 +377,9 @@ impl Writer<'_> {
     fn write(&self, path: &Path, content: &str) -> Result<(), String> {
         if self.options.dry_run {
             return Ok(());
+        }
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
         }
         fs::write(path, content).map_err(|error| format!("{}: {error}", path.display()))
     }
@@ -560,6 +574,31 @@ pub fn run(module_root: &Path, crates: &[Crate], options: &Options) -> Result<Ou
         writer.put(&path, bazel::build_file(&one.plan.rules), rules)?;
         for file in &one.plan.files {
             writer.put_generated(&one.dir.join(&file.path), file.content.clone())?;
+        }
+    }
+
+    // The stand-ins that those rules name: one folder each, for the whole module.
+    let used: Vec<&standin::Use> = crates
+        .iter()
+        .flat_map(|one| one.plan.stand_ins.iter())
+        .collect();
+    for wanted in standin::wanted(&used) {
+        let Some(found) = standin::find(wanted.name) else {
+            continue;
+        };
+        let folder = module_root.join(standin::FOLDER).join(found.name);
+        let wanted = match fs::read_to_string(folder.join("BUILD.bazel")) {
+            Ok(existing) => standin::with_features_of(&existing, wanted),
+            Err(_) => wanted,
+        };
+        writer.put_as(
+            &folder.join("BUILD.bazel"),
+            standin::build_file(&wanted),
+            vec![found.name.to_string()],
+            true,
+        )?;
+        for (path, text) in found.files {
+            writer.put_generated(&folder.join(path), standin::file_text(found, path, text))?;
         }
     }
 

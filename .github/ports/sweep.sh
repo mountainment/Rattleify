@@ -55,7 +55,9 @@ for manifest in $(find demo -name Cargo.toml -not -path '*/target/*' | sort); do
     fi
     language=$(echo "$one" | jq -r '.port.language // "?"')
     verdict=$(echo "$one" | jq -r '.verdict')
-    outside=$(echo "$one" | jq -r '[.port.outside_crates[].name] | join(", ")')
+    # The outside crates that the logic names and rattleify has no stand-in for.
+    outside=$(echo "$one" | jq -r '[.port.outside_crates[] | select(.stand_in != true) | .name] | join(", ")')
+    stood_in=$(echo "$one" | jq -r '[.port.outside_crates[] | select(.stand_in == true) | .name] | join(", ")')
     cases=$(echo "$one" | jq -r '.port.recording.cases // 0')
     replayed=$(echo "$one" | jq -r '.port.recording.replayed // 0')
     edition=$(echo "$one" | jq -r '.edition')
@@ -80,13 +82,18 @@ for manifest in $(find demo -name Cargo.toml -not -path '*/target/*' | sort); do
         continue
     fi
     [ "$mode" = unproved ] && flags+=(--unproved)
+    [ -n "$stood_in" ] && verdict+=", with stand-ins for $stood_in"
+    # Each port asks for its own features of a stand-in, so each gets a fresh copy.
+    rm -rf rattle_stand_ins
     if ! "$rattleify" init "$dir" "${flags[@]}" > "$logs/init.log" 2>&1; then
         row "$name | $language | init failed | - | - | -"
         continue
     fi
     log="$logs/$(echo "$name" | tr '/' '_')"
     start=$SECONDS
-    if timeout 1500 bazel build "//$dir/..." > "$log.build" 2>&1; then
+    targets=("//$dir/...")
+    [ -d rattle_stand_ins ] && targets+=("//rattle_stand_ins/...")
+    if timeout 1500 bazel build "${targets[@]}" > "$log.build" 2>&1; then
         build="ok in $((SECONDS - start))s"
         built=$((built + 1))
     else
@@ -102,7 +109,20 @@ for manifest in $(find demo -name Cargo.toml -not -path '*/target/*' | sort); do
         continue
     fi
     # The same tests under rustc, to tell a difference of Rattle's from one of the replay's.
-    if rustc --edition "$edition" --test "$dir/src/rattle_port.rs" -o "$log.rustc" > "$log.rustc.build" 2>&1; then
+    # A stand-in is built by rustc first, with the features that its rule names.
+    externs=()
+    : > "$log.rustc.build"
+    for crate in serde_json serde; do
+        [ -d "rattle_stand_ins/$crate" ] || continue
+        cfgs=()
+        for feature in $(grep -o -E 'crate_features = \[[^]]*\]' "rattle_stand_ins/$crate/BUILD.bazel" | grep -o -E '"[a-z_]+"' | tr -d '"'); do
+            cfgs+=(--cfg "feature=\"$feature\"")
+        done
+        rustc --edition 2024 --crate-type rlib --crate-name "$crate" "${cfgs[@]}" "${externs[@]}" -A warnings \
+            "rattle_stand_ins/$crate/src/lib.rs" -o "$logs/lib$crate.rlib" >> "$log.rustc.build" 2>&1
+        externs+=(--extern "$crate=$logs/lib$crate.rlib")
+    done
+    if rustc --edition "$edition" --test "$dir/src/rattle_port.rs" "${externs[@]}" -A warnings -o "$log.rustc" >> "$log.rustc.build" 2>&1; then
         "$log.rustc" > "$log.rustc.out" 2>&1
         under_rustc=$(grep -o -E '[0-9]+ passed; [0-9]+ failed' "$log.rustc.out" | tail -n 1)
     else

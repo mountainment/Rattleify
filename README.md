@@ -258,11 +258,15 @@ So rattleify judges and sets up the logic alone, and leaves the bindings to Carg
 labels_rs (edition 2021) in port-js
   A port of `src/labels.ts` (TypeScript) that Rust Anything made. Rattle is to build its logic,
   and the verdict is on that.
-  Logic: 3 files with 52 lines (src/js.rs, src/port.rs, src/port/words.rs). It names 1 outside
-    crate: serde_json.
+  Logic: 3 files with 61 lines (src/js.rs, src/port.rs, src/port/words.rs). It names 1 outside
+    crate: serde_json (`rattleify init` writes a stand-in).
   Bindings: BLOCKED, with 5 blockers. They stay with Cargo, and `--whole` judges the crate as
     one.
-  Recording: `cases.jsonl` has 9 cases, and `rattleify init` writes 7 of them as 3 tests.
+  Recording: `cases.jsonl` has 11 cases, and `rattleify init` writes 9 of them as 4 tests.
+      1 case not replayed: `countLabels`: the call changed an argument or printed, which a check
+        of its result doesn't show
+      1 case not replayed: `describe`: `src/port.rs` has no `pub fn describe` whose types a
+        literal can have
   NEEDS WORK: no blocker found, but there is work below
 ```
 

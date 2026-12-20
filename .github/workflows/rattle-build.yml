@@ -12,6 +12,7 @@ on:
     branches: [main, "work/**"]
     paths:
       - "src/**"
+      - "shims/**"
       - "tests/fixtures/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -106,9 +107,16 @@ jobs:
           echo "::notice title=Rattle built the sample crate::$text"
 
   port:
-    name: Build a port's logic with Rattle
+    name: A port's logic (${{ matrix.fixture }}, ${{ matrix.proofs }} proofs)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # port-c names no outside crate. port-js names serde_json, so it also builds the
+        # stand-in that rattleify init writes for it.
+        fixture: [port-c, port-js]
+        proofs: [without, with]
     steps:
       - uses: actions/checkout@v7
 
@@ -124,66 +132,51 @@ jobs:
       - name: Set up the sample port with rattleify init
         shell: bash
         run: |
-          cp -r tests/fixtures/port-c "$RUNNER_TEMP/port"
+          cp -r "tests/fixtures/${{ matrix.fixture }}" "$RUNNER_TEMP/port"
           target/release/rattleify scan "$RUNNER_TEMP/port"
-          target/release/rattleify init "$RUNNER_TEMP/port" --rattle "$RATTLE_HOME/rattle" --unproved
+          flags=()
+          if [ "${{ matrix.proofs }}" = without ]; then flags+=(--unproved); fi
+          target/release/rattleify init "$RUNNER_TEMP/port" --rattle "$RATTLE_HOME/rattle" "${flags[@]}"
 
-      - name: Build its logic without proofs, and replay its recording
+      - name: Build its logic, and replay its recording
         shell: bash
         working-directory: ${{ runner.temp }}/port
         run: |
-          echo "step=the build without proofs" >> "$GITHUB_ENV"
-          bazel build //... 2>&1 | tee "$RUNNER_TEMP/unproved.log"
-          echo "step=the replay" >> "$GITHUB_ENV"
-          bazel test //... --test_output=all 2>&1 | tee "$RUNNER_TEMP/replay.log"
+          echo "step=the build ${{ matrix.proofs }} proofs" >> "$GITHUB_ENV"
+          bazel build //... 2>&1 | tee "$RUNNER_TEMP/1-build.log"
+          echo "step=the replay ${{ matrix.proofs }} proofs" >> "$GITHUB_ENV"
+          bazel test //... --test_output=all 2>&1 | tee "$RUNNER_TEMP/2-replay.log"
 
-      - name: Set it up again, with proofs
-        shell: bash
-        run: |
-          target/release/rattleify init "$RUNNER_TEMP/port" --rattle "$RATTLE_HOME/rattle" --force
-
-      - name: Build its logic with proofs, and replay again
-        shell: bash
-        working-directory: ${{ runner.temp }}/port
-        run: |
-          echo "step=the build with proofs" >> "$GITHUB_ENV"
-          bazel build //... 2>&1 | tee "$RUNNER_TEMP/proved.log"
-          echo "step=the replay of the proved build" >> "$GITHUB_ENV"
-          bazel test //... --test_output=all 2>&1 | tee "$RUNNER_TEMP/proved-replay.log"
-
-      - name: Set it up once more, to join the whole port under a C program
+      - name: Join the whole port under a C program, and run it
+        if: matrix.fixture == 'port-c' && matrix.proofs == 'without'
         shell: bash
         run: |
           target/release/rattleify init "$RUNNER_TEMP/port" --rattle "$RATTLE_HOME/rattle" --unproved --join check.c --force
-
-      - name: Build the joined program and run it
-        shell: bash
-        working-directory: ${{ runner.temp }}/port
-        run: |
+          cd "$RUNNER_TEMP/port"
           echo "step=the join" >> "$GITHUB_ENV"
-          bazel build //... 2>&1 | tee "$RUNNER_TEMP/join.log"
+          bazel build //... 2>&1 | tee "$RUNNER_TEMP/3-join.log"
           echo "step=the run of the joined program" >> "$GITHUB_ENV"
-          bazel run //:check 2>&1 | tee "$RUNNER_TEMP/joined.log"
+          bazel run //:check 2>&1 | tee "$RUNNER_TEMP/4-joined.log"
 
       - name: Show what failed
         if: failure()
         shell: bash
         run: |
-          last=$(ls -t "$RUNNER_TEMP"/*.log 2>/dev/null | head -n 1)
-          text=$(grep -v -E '^(Loading|Analyzing|INFO: (Analyzed|Found|From)|\[[0-9,]+ / [0-9,]+\])' "$last" 2>/dev/null | tail -n 60 | cut -c1-300 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
-          echo "::error title=Failed at ${step:-the setup}::$text"
+          last=$(ls "$RUNNER_TEMP"/[0-9]-*.log 2>/dev/null | tail -n 1)
+          text=$(grep -v -E '^(Loading|Analyzing|INFO: (Analyzed|Found|From)|\[[0-9,]+ / [0-9,]+\])' "$last" 2>/dev/null | grep -E -B 2 -A 12 '^(error|ERROR)|FAILED|panicked' | head -n 70 | cut -c1-300 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::error title=${{ matrix.fixture }}, ${{ matrix.proofs }} proofs: failed at ${step:-the setup}::$text"
 
       - name: Say what was built
         if: success()
         shell: bash
         run: |
           {
-            echo "Without proofs: $(grep -E 'Build completed' "$RUNNER_TEMP/unproved.log" | tail -n 1)"
-            echo "Replay: $(grep -o -E '[0-9]+ passed, [0-9]+ failed' "$RUNNER_TEMP/replay.log" | tail -n 1)"
-            echo "With proofs: $(grep -E 'Build completed' "$RUNNER_TEMP/proved.log" | tail -n 1)"
-            echo "Replay of the proved build: $(grep -o -E '[0-9]+ passed, [0-9]+ failed' "$RUNNER_TEMP/proved-replay.log" | tail -n 1)"
-            echo "Joined under a C program: $(grep -E 'wrong answers' "$RUNNER_TEMP/joined.log" | tail -n 1)"
+            echo "Build: $(grep -E 'Build completed' "$RUNNER_TEMP/1-build.log" | tail -n 1)"
+            echo "Replay: $(grep -o -E '[0-9]+ passed, [0-9]+ failed' "$RUNNER_TEMP/2-replay.log" | tail -n 1)"
+            if [ -f "$RUNNER_TEMP/4-joined.log" ]; then
+              echo "Joined under a C program: $(grep -E 'wrong answers' "$RUNNER_TEMP/4-joined.log" | tail -n 1)"
+            fi
           } > "$RUNNER_TEMP/said.txt"
           cat "$RUNNER_TEMP/said.txt"
           text=$(sed 's/%/%25/g' "$RUNNER_TEMP/said.txt" | sed ':a;N;$!ba;s/\n/%0A/g')
-          echo "::notice title=Rattle built the sample port's logic::$text"
+          echo "::notice title=Rattle built the logic of ${{ matrix.fixture }}, ${{ matrix.proofs }} proofs::$text"

@@ -526,6 +526,14 @@ pub const RULES: &[Rule] = &[
         fix: "Write that part of the logic with `std` alone, or give the crate a Rattle rule and add its label to `deps`. `rattleify scan <its folder>` says whether Rattle can build the crate; `scan --deps` finds the folder.",
         doc: A_CRATE,
     },
+    Rule {
+        id: "R703",
+        severity: Severity::Review,
+        title: "Port logic names a crate that rattleify stands in for",
+        why: "Rattle has no package manager, and can't build this crate as it is. `rattleify init` writes a small crate of the same name into the module, in safe Rust on `std` alone, with the part of the real crate that the logic of ports uses. It isn't the real crate: what it lacks doesn't compile, and it can differ where rattleify's tests don't look.",
+        fix: "Build and run the replay: only that shows whether the stand-in is enough here. Its `README.md` lists what it has and how it differs. `rattleify init --no-stand-ins` leaves it out, and the crate is then yours to bring in.",
+        doc: A_CRATE,
+    },
 ];
 
 pub fn rule(id: &str) -> &'static Rule {

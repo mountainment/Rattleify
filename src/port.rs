@@ -303,6 +303,8 @@ pub fn findings(package: &Package, split: &Split) -> Vec<Finding> {
             continue;
         };
         let (rule, message) = match dependency.class {
+            // A stand-in has no procedural macro, whatever features the real crate was given.
+            _ if crate::standin::stands_in(dependency) => ("R703", format!("`{}`", outside.name)),
             DependencyClass::ProcMacro => {
                 ("R003", format!("`{}`: {}", outside.name, dependency.note))
             }

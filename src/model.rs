@@ -97,6 +97,9 @@ pub struct Dependency {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub note: String,
     pub optional: bool,
+    /// The features that the package asks of it.
+    #[serde(skip)]
+    pub features: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -143,6 +146,9 @@ pub struct OutsideCrate {
     pub name: String,
     /// The first place that names it.
     pub first: String,
+    /// Whether `rattleify init` writes a stand-in for it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub stand_in: bool,
 }
 
 /// The recording of the original program that Rust Anything keeps with a port.

@@ -817,6 +817,13 @@ mod tests {
             "(18446744073709551615u64 as std::ffi::c_int)"
         );
         assert_eq!(written(&int, "3.0"), "(3i64 as std::ffi::c_int)");
+        // A float is the one that the recording's digits are nearest to, however small.
+        let float = Kind::Float("f64".into());
+        assert_eq!(written(&float, "2.5e-308"), "(2.5e-308f64)");
+        assert_eq!(
+            written(&float, "-4.1726790544706925e-305"),
+            "(-4.1726790544706925e-305f64)"
+        );
         assert!(literal(&int, &value("3.5")).is_err());
         let float = Kind::Float("f64".into());
         assert_eq!(written(&float, "1"), "(1.0f64)");

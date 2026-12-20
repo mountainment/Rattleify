@@ -790,3 +790,144 @@ fn a_port_of_c_can_be_joined_under_a_c_program() {
         serde_json::json!(["tally_rs", "tally_rs_test"])
     );
 }
+
+#[test]
+fn a_ports_stand_in_goes_into_the_module() {
+    let outcome = preview(&["port-js"]);
+    let build = content(&outcome, "BUILD.bazel");
+    assert!(
+        build.contains(
+            "deps = [\"//rattle_stand_ins/serde_json:serde_json\", \"@rattle//library/std\"],"
+        ),
+        "{build}"
+    );
+    let stand_in = file(&outcome, "rattle_stand_ins/serde_json/BUILD.bazel");
+    assert_eq!(stand_in["rules"], serde_json::json!(["serde_json"]));
+    // The port asks the real crate for `preserve_order`, so the stand-in gets it too.
+    let text = stand_in["content"].as_str().unwrap();
+    assert!(
+        text.contains("    name = \"serde_json\",\n    crate_features = [\"preserve_order\"],\n    deps = [\"@rattle//library/std\"],\n)"),
+        "{text}"
+    );
+    let root = content(&outcome, "rattle_stand_ins/serde_json/src/lib.rs");
+    assert!(
+        root.starts_with(
+            "// Part of a stand-in for the crate `serde_json`. `rattleify init` wrote"
+        )
+    );
+    assert!(content(&outcome, "rattle_stand_ins/serde_json/README.md").starts_with("<!-- Part of"));
+    assert!(notes(&outcome).contains("`serde_json` is a stand-in"));
+    // Nothing of serde's own is written, since the logic doesn't name it.
+    assert!(
+        outcome["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|file| !file["path"].as_str().unwrap().contains("stand_ins/serde/"))
+    );
+
+    // A build without proofs skips the stand-in's too, and it can be left out altogether.
+    let unproved = preview(&["port-js", "--unproved"]);
+    assert!(
+        content(&unproved, "rattle_stand_ins/serde_json/BUILD.bazel")
+            .contains("    proved = False,\n")
+    );
+    let without = preview(&["port-js", "--no-stand-ins"]);
+    assert!(content(&without, "BUILD.bazel").contains("# TODO: `serde_json` has no label yet"),);
+    assert!(
+        without["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|file| !file["path"].as_str().unwrap().contains("rattle_stand_ins"))
+    );
+}
+
+#[test]
+fn a_stand_in_is_written_once_and_then_left() {
+    let folder = copy_of("port-js", "port-stand-in");
+    let first = init_in(&folder, &["."]);
+    assert_eq!(
+        file(&first, "rattle_stand_ins/serde_json/src/value.rs")["action"],
+        "wrote"
+    );
+    let again = init_in(&folder, &["."]);
+    assert!(
+        again["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|file| file["action"] == "unchanged"),
+        "{:#}",
+        again["files"]
+    );
+    // A file of the stand-in that was changed is written again: it isn't the user's to edit.
+    let value = folder.join("rattle_stand_ins/serde_json/src/value.rs");
+    let text = fs::read_to_string(&value).unwrap();
+    fs::write(&value, text.replace("Value", "Worth")).unwrap();
+    let third = init_in(&folder, &["."]);
+    assert_eq!(
+        file(&third, "rattle_stand_ins/serde_json/src/value.rs")["action"],
+        "replaced"
+    );
+}
+
+/// Compiles a port's logic and its replay as Rattle would get them, with rustc, against the
+/// stand-ins that `init` wrote.
+#[test]
+fn the_replay_of_a_port_passes_against_the_stand_in() {
+    let folder = copy_of("port-js", "port-json-replay");
+    init_in(&folder, &["."]);
+    let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
+    let library = folder.join("libserde_json.rlib");
+    let built = Command::new(&rustc)
+        .args([
+            "--edition",
+            "2024",
+            "--crate-type",
+            "rlib",
+            "--crate-name",
+            "serde_json",
+        ])
+        .args([
+            "--cfg",
+            "feature=\"preserve_order\"",
+            "-A",
+            "unexpected_cfgs",
+        ])
+        .arg("rattle_stand_ins/serde_json/src/lib.rs")
+        .arg("-o")
+        .arg(&library)
+        .current_dir(&folder)
+        .output()
+        .expect("rustc runs");
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let tests = folder.join(format!("replay{}", std::env::consts::EXE_SUFFIX));
+    let compiled = Command::new(&rustc)
+        .args([
+            "--edition",
+            "2021",
+            "--test",
+            "src/rattle_port.rs",
+            "--extern",
+        ])
+        .arg(format!("serde_json={}", library.display()))
+        .arg("-o")
+        .arg(&tests)
+        .current_dir(&folder)
+        .output()
+        .expect("rustc runs");
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+    let ran = Command::new(&tests).output().expect("the tests run");
+    let shown = String::from_utf8_lossy(&ran.stdout);
+    assert!(shown.contains("test result: ok."), "{shown}");
+    assert!(shown.contains("rattle_replay::summary_1 ... ok"), "{shown}");
+}

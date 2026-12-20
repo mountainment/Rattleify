@@ -6,14 +6,15 @@ use crate::manifest::{self, Package};
 use crate::model::{Dependency, DependencyClass, DependencyKind};
 use crate::rules::RATTLE_COMMIT;
 use crate::source::Scan;
+use crate::standin;
 use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Rattle's standard library, which every crate here depends on.
-const STD: &str = "@rattle//library/std";
-const RULES_FILE: &str = "@rattle//bazel:rules.bzl";
+pub const STD: &str = "@rattle//library/std";
+pub const RULES_FILE: &str = "@rattle//bazel:rules.bzl";
 
 /// A rule's name is its crate's, so it can't be one of these.
 const KEYWORDS: &[&str] = &[
@@ -81,6 +82,8 @@ pub struct Choices<'a> {
     pub whole: bool,
     /// A C program to join a port of C under.
     pub join: Option<&'a str>,
+    /// Give a port's logic the stand-ins for the outside crates that have one.
+    pub stand_ins: bool,
 }
 
 /// A file that `init` writes beside a crate's `BUILD.bazel`.
@@ -98,6 +101,8 @@ pub struct Plan {
     pub unknown_features: Vec<String>,
     /// Source files that the rules need and the crate doesn't have yet.
     pub files: Vec<Generated>,
+    /// The stand-ins that the rules name, which go into the module.
+    pub stand_ins: Vec<standin::Use>,
 }
 
 /// How a port's logic becomes a crate of its own.
@@ -149,6 +154,7 @@ pub fn plan(package: &Package, scan: &Scan, choices: &Choices, logic: Option<Log
             notes,
             unknown_features: Vec::new(),
             files: Vec::new(),
+            stand_ins: Vec::new(),
         };
     }
     let enabled = package.enabled(choices.features, choices.default_features);
@@ -157,6 +163,7 @@ pub fn plan(package: &Package, scan: &Scan, choices: &Choices, logic: Option<Log
     let mut deps = vec![Entry::label(STD)];
     let mut test_deps = Vec::new();
     let mut unlabeled = Vec::new();
+    let mut stand_ins = Vec::new();
     for dependency in &package.dependencies {
         if dependency.optional && !enabled.dependencies.contains(&dependency.key) {
             continue;
@@ -171,6 +178,30 @@ pub fn plan(package: &Package, scan: &Scan, choices: &Choices, logic: Option<Log
             DependencyKind::Normal => &mut deps,
             DependencyKind::Dev => &mut test_deps,
         };
+        if logic.is_some()
+            && choices.stand_ins
+            && standin::stands_in(dependency)
+            && let Some(found) = standin::find(&dependency.name.replace('-', "_"))
+        {
+            list.push(Entry::label(&standin::label(found.name)));
+            stand_ins.push(standin::Use {
+                name: found.name,
+                features: dependency
+                    .features
+                    .iter()
+                    .filter(|feature| found.features.contains(&feature.as_str()))
+                    .cloned()
+                    .collect(),
+                proved: choices.proved,
+            });
+            notes.push(format!(
+                "`{name}` is a stand-in that `rattleify init` writes to `{}/{name}`, not the real crate. {}. Its `README.md` says how it differs.",
+                standin::FOLDER,
+                found.about,
+                name = found.name,
+            ));
+            continue;
+        }
         match label(dependency, choices.module_root) {
             Ok((label, name)) => {
                 list.push(Entry::label(&label));
@@ -426,6 +457,7 @@ pub fn plan(package: &Package, scan: &Scan, choices: &Choices, logic: Option<Log
         notes,
         unknown_features: enabled.unknown,
         files,
+        stand_ins,
     }
 }
 

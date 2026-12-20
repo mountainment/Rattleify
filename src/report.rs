@@ -202,10 +202,16 @@ fn port_lines(out: &mut String, one: &CrateReport, port: &PortReport) {
     if port.files.len() <= 4 {
         let _ = write!(logic, " ({})", port.files.join(", "));
     }
-    let names: Vec<&str> = port
+    let names: Vec<String> = port
         .outside_crates
         .iter()
-        .map(|outside| outside.name.as_str())
+        .map(|outside| {
+            if outside.stand_in {
+                format!("{} (`rattleify init` writes a stand-in)", outside.name)
+            } else {
+                outside.name.clone()
+            }
+        })
         .collect();
     if names.is_empty() {
         logic.push_str(". It names no outside crate.");

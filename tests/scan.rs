@@ -318,19 +318,26 @@ fn a_port_is_judged_by_its_logic() {
     );
     assert_eq!(port["outside_crates"][0]["name"], "serde_json");
     assert_eq!(port["outside_crates"][0]["first"], "src/port.rs:8");
+    assert_eq!(port["outside_crates"][0]["stand_in"], true);
 
     let macros = findings(one, "R109");
     assert_eq!(macros.len(), 3);
     assert!(macros.iter().all(|finding| finding["part"] == "bindings"));
-    let named = findings(one, "R702");
+    // rattleify has a stand-in for the one crate that the logic names.
+    assert!(findings(one, "R702").is_empty());
+    let named = findings(one, "R703");
     assert_eq!(named.len(), 1, "{:#}", one["findings"]);
     assert_eq!(named[0]["part"], "logic");
     assert_eq!(named[0]["file"], "src/port.rs");
+    assert_eq!(named[0]["severity"], "review");
 
     // Its rule builds the logic alone, with only the crate that the logic names.
     let rules = one["build_rules"].as_str().unwrap();
     assert!(rules.contains("root = \"src/rattle_port.rs\""), "{rules}");
-    assert!(rules.contains("`serde_json` has no label yet"), "{rules}");
+    assert!(
+        rules.contains("\"//rattle_stand_ins/serde_json:serde_json\""),
+        "{rules}"
+    );
     assert!(!rules.contains("napi"), "{rules}");
 }
 
@@ -376,6 +383,14 @@ fn logic_that_leans_on_its_bindings_is_blocked() {
     assert_eq!(strays[0]["message"], "`crate::limit`");
     assert_eq!(strays[0]["file"], "src/port.rs");
     assert_eq!(strays[0]["line"], 5);
+
+    // An outside crate that has no stand-in is the user's to bring in.
+    let named = findings(one, "R702");
+    assert_eq!(named.len(), 1, "{:#}", one["findings"]);
+    assert_eq!(named[0]["message"], "`itoa`");
+    assert!(one["port"]["outside_crates"][0].get("stand_in").is_none());
+    let rules = one["build_rules"].as_str().unwrap();
+    assert!(rules.contains("`itoa` has no label yet"), "{rules}");
 }
 
 #[test]
@@ -404,7 +419,7 @@ fn the_text_shows_a_ports_two_halves() {
         text.contains("Bindings: BLOCKED, with 5 blockers."),
         "{text}"
     );
-    assert!(text.contains("writes 7 of them as 3 tests"), "{text}");
+    assert!(text.contains("writes 9 of them as 4 tests"), "{text}");
     assert!(text.contains("In the bindings, which Rattle isn't to build"));
     // A blocker of the bindings isn't listed as one of the crate's.
     assert!(!text.contains("Blockers (Rattle refuses these)"), "{text}");
