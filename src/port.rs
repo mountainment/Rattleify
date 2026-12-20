@@ -826,8 +826,8 @@ pub const ADVICE: &[Advice] = &[
         rules: &["R301", "R304"],
     },
     Advice {
-        text: "No std::process::Command, no setting of environment variables, no timed wait on a Condvar, no Rc::new_cyclic and no Ref::map in the logic. The std of Rattle has none of them.",
-        rules: &["R201", "R202", "R203", "R204", "R205"],
+        text: "No std::process::Command, no setting of environment variables and no Rc::new_cyclic in the logic. The std of Rattle has none of them. No Ref::map on a RefCell of a dyn either, and no nightly feature attribute.",
+        rules: &["R201", "R202", "R204", "R205", "R601"],
     },
     Advice {
         text: "A type that implements Iterator writes next, and at most size_hint besides.",

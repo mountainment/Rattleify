@@ -146,14 +146,16 @@ For code that isn't Rust, the skill sends the agent to [Rust Anything's own skil
 |---|---|
 | R001 to R014 | The package: procedural macro crates, build scripts, dependencies, edition, features, targets |
 | R101 to R117 | Language features that Rattle lacks or refuses |
-| R201 to R205 | Parts of `std` that Rattle's library lacks |
+| R201 to R205 | Parts of `std` that Rattle's library lacks, or has with a difference |
 | R301 to R304 | Code that builds but runs differently |
 | R401 to R404 | Code that needs proof work, or can't get a verdict |
 | R501 to R503 | Settings for the crate's Bazel rule |
-| R601 to R606 | Things to review by hand, and notes |
+| R601 to R606 | `#![feature]`, things to review by hand, and notes |
 | R701 to R703 | Ports made with Rust Anything: what keeps the logic from being built alone, and the crates that rattleify stands in for |
 
 Every rule states one fact from Rattle's own documentation and links to it. The rules were read from [anthropics/rattle at commit `3237c14`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) (17 December 2026). Rattle will change, and this list has to follow it.
+
+42 of the 55 rules are also checked against the compiler itself. [`tests/rules`](tests/rules/README.md) has a crate of a few lines for each, builds it with Rattle, and compares what Rattle does with what the rule says: [the results](tests/rules/RESULTS.md). The other 13 need more than one small crate, so they rest on the documentation alone.
 
 The scan follows `mod` declarations from each target's root, as rustc does. It leaves out whatever a `cfg` erases on Rattle's only target, x86-64 Linux, so code for Windows, macOS or a `target_feature` isn't reported.
 

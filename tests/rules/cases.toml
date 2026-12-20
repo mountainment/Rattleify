@@ -1,0 +1,1050 @@
+# One small crate for each rule that a crate of a few lines can show, and what the rule
+# says Rattle does with it. `check.py` builds them with Rattle itself and compares.
+#
+# name      the case, and its crate's name unless `crate` gives another
+# rule      the rule that it tests
+# control   true if the crate follows the rule's advice: the scan must not report the rule
+# kind      "lib" (the default) or "bin"
+# edition   the crate's edition in Cargo.toml (default 2024)
+# cargo     more lines for Cargo.toml
+# root      where `src` is written (default src/lib.rs, or src/main.rs for a bin)
+# files     other files of the crate
+#
+# What the rule says, each "builds" or "refused", for up to four builds. "either" only
+# records what Rattle does, for a rule that doesn't say.
+# plain     a bare rule with `proved = False` and `std`, as if nobody had read the report
+# bare      the same bare rule, with proofs
+# init      the rule that `rattleify init --unproved` writes
+# proved    the rule that `rattleify init` writes, with proofs
+#
+# [[case.run]] runs the program of a "bin" case that built, and says what it prints.
+
+[[case]]
+name = "r000_clean"
+note = "None of the rules applies: the baseline that the other cases differ from."
+plain = "builds"
+proved = "builds"
+src = '''
+pub fn total(items: &[u32]) -> u32 {
+    let mut sum = 0u32;
+    for item in items {
+        sum = sum.wrapping_add(*item);
+    }
+    sum
+}
+'''
+
+# ---- The package ----------------------------------------------------------
+
+[[case]]
+name = "r001_proc_macro"
+rule = "R001"
+plain = "refused"
+cargo = '''
+[lib]
+proc-macro = true
+'''
+src = '''
+use proc_macro::TokenStream;
+
+#[proc_macro]
+pub fn same(input: TokenStream) -> TokenStream {
+    input
+}
+'''
+
+[[case]]
+name = "r007_library_name"
+rule = "R007"
+crate = "heap"
+plain = "refused"
+src = '''
+pub fn one() -> u32 {
+    1
+}
+'''
+
+[[case]]
+name = "r008_edition"
+rule = "R008"
+kind = "bin"
+edition = "2021"
+note = "In 2021 the temporary of a block's last expression outlives the block's variables."
+plain = "builds"
+init = "builds"
+src = '''
+struct Noisy(&'static str);
+
+impl Noisy {
+    fn one(&self) -> u32 {
+        1
+    }
+}
+
+impl Drop for Noisy {
+    fn drop(&mut self) {
+        println!("drop {}", self.0);
+    }
+}
+
+fn last() -> u32 {
+    let _variable = Noisy("variable");
+    Noisy("temporary").one()
+}
+
+fn main() {
+    last();
+}
+'''
+
+[[case.run]]
+build = "plain"
+note = "Without `crate_edition`, the order of 2024."
+stdout = "drop temporary\ndrop variable\n"
+
+[[case.run]]
+build = "init"
+note = "With `crate_edition = \"2021\"`, the order of 2021."
+stdout = "drop variable\ndrop temporary\n"
+
+[[case]]
+name = "r009_features"
+rule = "R009"
+plain = "refused"
+init = "builds"
+cargo = '''
+[features]
+default = ["fast"]
+fast = []
+'''
+src = '''
+#[cfg(feature = "fast")]
+fn speed() -> u32 {
+    2
+}
+
+pub fn go() -> u32 {
+    speed()
+}
+'''
+
+[[case]]
+name = "r011_root"
+rule = "R011"
+plain = "refused"
+init = "builds"
+root = "src/engine.rs"
+cargo = '''
+[lib]
+path = "src/engine.rs"
+'''
+src = '''
+pub fn one() -> u32 {
+    1
+}
+'''
+
+# ---- The language ---------------------------------------------------------
+
+[[case]]
+name = "r101_static_mut"
+rule = "R101"
+plain = "refused"
+src = '''
+static mut COUNT: u32 = 0;
+
+pub fn bump() -> u32 {
+    unsafe {
+        COUNT = COUNT.wrapping_add(1);
+        COUNT
+    }
+}
+'''
+
+[[case]]
+name = "r102_union"
+rule = "R102"
+plain = "refused"
+src = '''
+pub union Bits {
+    pub int: u32,
+    pub float: f32,
+}
+
+pub fn bits(x: f32) -> u32 {
+    let both = Bits { float: x };
+    unsafe { both.int }
+}
+'''
+
+[[case]]
+name = "r103_packed"
+rule = "R103"
+plain = "refused"
+src = '''
+#[repr(packed)]
+pub struct Header {
+    pub tag: u8,
+    pub len: u32,
+}
+
+pub fn len(header: &Header) -> u32 {
+    header.len
+}
+'''
+
+[[case]]
+name = "r104_repr_c_enum"
+rule = "R104"
+plain = "refused"
+src = '''
+#[repr(C)]
+pub enum Color {
+    Red,
+    Green,
+}
+'''
+
+[[case]]
+name = "r104_repr_u8_enum"
+rule = "R104"
+control = true
+plain = "builds"
+src = '''
+#[repr(u8)]
+pub enum Color {
+    Red,
+    Green,
+}
+'''
+
+[[case]]
+name = "r105_asm"
+rule = "R105"
+plain = "refused"
+src = '''
+use std::arch::asm;
+
+pub fn pause() {
+    unsafe {
+        asm!("nop");
+    }
+}
+'''
+
+[[case]]
+name = "r106_core_arch"
+rule = "R106"
+plain = "refused"
+src = '''
+use std::arch::x86_64::{__m128i, _mm_setzero_si128};
+
+pub fn zero() -> __m128i {
+    unsafe { _mm_setzero_si128() }
+}
+'''
+
+[[case]]
+name = "r107_include_bytes"
+rule = "R107"
+plain = "refused"
+files = { "src/data.bin" = "abc" }
+src = '''
+pub static DATA: &[u8] = include_bytes!("data.bin");
+'''
+
+[[case]]
+name = "r107_include_str"
+rule = "R107"
+control = true
+note = "The rule names only `include_bytes!`, so `include_str!` should work."
+plain = "builds"
+files = { "src/data.txt" = "abc" }
+src = '''
+pub static DATA: &str = include_str!("data.txt");
+'''
+
+[[case]]
+name = "r108_derive"
+rule = "R108"
+plain = "refused"
+src = '''
+#[derive(serde::Serialize)]
+pub struct Point {
+    pub x: u32,
+}
+'''
+
+[[case]]
+name = "r109_attribute"
+rule = "R109"
+plain = "refused"
+src = '''
+#[tracing::instrument]
+pub fn one() -> u32 {
+    1
+}
+'''
+
+[[case]]
+name = "r110_extern_system"
+rule = "R110"
+plain = "refused"
+src = '''
+pub extern "system" fn add(a: i32, b: i32) -> i32 {
+    a.wrapping_add(b)
+}
+'''
+
+[[case]]
+name = "r110_extern_c"
+rule = "R110"
+control = true
+plain = "builds"
+src = '''
+pub extern "C" fn add(a: i32, b: i32) -> i32 {
+    a.wrapping_add(b)
+}
+'''
+
+[[case]]
+name = "r111_extern_static"
+rule = "R111"
+plain = "refused"
+src = '''
+unsafe extern "C" {
+    static environ: *const *const u8;
+}
+
+pub fn has_environment() -> bool {
+    unsafe { !environ.is_null() }
+}
+'''
+
+[[case]]
+name = "r112_link"
+rule = "R112"
+note = "The same crate without `#[link]` is r402_foreign."
+plain = "refused"
+src = '''
+#[link(name = "c")]
+unsafe extern "C" {
+    fn abs(x: i32) -> i32;
+}
+
+pub fn size(x: i32) -> i32 {
+    unsafe { abs(x) }
+}
+'''
+
+[[case]]
+name = "r113_global_allocator"
+rule = "R113"
+plain = "refused"
+src = '''
+use std::alloc::{GlobalAlloc, Layout, System};
+
+pub struct Plain;
+
+unsafe impl GlobalAlloc for Plain {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(pointer, layout) }
+    }
+}
+
+#[global_allocator]
+static GLOBAL: Plain = Plain;
+'''
+
+[[case]]
+name = "r114_read_volatile"
+rule = "R114"
+plain = "refused"
+src = '''
+pub fn peek(value: &u32) -> u32 {
+    unsafe { std::ptr::read_volatile(value) }
+}
+'''
+
+[[case]]
+name = "r115_iterator_fold"
+rule = "R115"
+plain = "refused"
+src = '''
+pub struct Down(pub u32);
+
+impl Iterator for Down {
+    type Item = u32;
+
+    fn next(&mut self) -> Option<u32> {
+        if self.0 == 0 {
+            None
+        } else {
+            self.0 -= 1;
+            Some(self.0)
+        }
+    }
+
+    fn fold<B, F>(mut self, start: B, mut step: F) -> B
+    where
+        F: FnMut(B, u32) -> B,
+    {
+        let mut total = start;
+        while let Some(item) = self.next() {
+            total = step(total, item);
+        }
+        total
+    }
+}
+'''
+
+[[case]]
+name = "r115_iterator_size_hint"
+rule = "R115"
+control = true
+plain = "builds"
+src = '''
+pub struct Down(pub u32);
+
+impl Iterator for Down {
+    type Item = u32;
+
+    fn next(&mut self) -> Option<u32> {
+        if self.0 == 0 {
+            None
+        } else {
+            self.0 -= 1;
+            Some(self.0)
+        }
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.0 as usize, Some(self.0 as usize))
+    }
+}
+'''
+
+[[case]]
+name = "r116_expr_2021"
+rule = "R116"
+plain = "refused"
+src = '''
+macro_rules! twice {
+    ($e:expr_2021) => {
+        $e * 2
+    };
+}
+
+pub fn four() -> u32 {
+    twice!(2)
+}
+'''
+
+[[case]]
+name = "r116_expr"
+rule = "R116"
+control = true
+plain = "builds"
+src = '''
+macro_rules! twice {
+    ($e:expr) => {
+        $e * 2
+    };
+}
+
+pub fn four() -> u32 {
+    twice!(2)
+}
+'''
+
+[[case]]
+name = "r117_raw_name"
+rule = "R117"
+plain = "refused"
+src = '''
+pub fn r#count(items: &[u32]) -> usize {
+    items.len()
+}
+'''
+
+[[case]]
+name = "r117_raw_keyword"
+rule = "R117"
+control = true
+plain = "builds"
+src = '''
+pub fn r#type() -> u32 {
+    1
+}
+'''
+
+# ---- The library ----------------------------------------------------------
+
+[[case]]
+name = "r201_command"
+rule = "R201"
+plain = "refused"
+src = '''
+use std::process::Command;
+
+pub fn ran() -> bool {
+    Command::new("true").status().is_ok()
+}
+'''
+
+[[case]]
+name = "r202_set_var"
+rule = "R202"
+plain = "refused"
+src = '''
+pub fn mark() {
+    unsafe { std::env::set_var("RATTLE_CASE", "1") }
+}
+'''
+
+[[case]]
+name = "r202_read_var"
+rule = "R202"
+control = true
+note = "The rule names only setting a variable, so reading one should work."
+plain = "builds"
+src = '''
+pub fn marked() -> bool {
+    std::env::var("RATTLE_CASE").is_ok()
+}
+'''
+
+[[case]]
+name = "r203_wait_timeout"
+rule = "R203"
+kind = "bin"
+note = "The dialect's `Condvar` has timed waits."
+plain = "builds"
+src = '''
+use std::sync::{Condvar, Mutex};
+use std::time::Duration;
+
+fn main() {
+    let lock = Mutex::new(false);
+    let signal = Condvar::new();
+    let guard = lock.lock().unwrap();
+    let (guard, result) = signal.wait_timeout(guard, Duration::from_millis(20)).unwrap();
+    println!("ready {}, timed out {}", *guard, result.timed_out());
+}
+'''
+
+[[case.run]]
+build = "plain"
+note = "Nobody notifies, so the wait runs out."
+stdout = "ready false, timed out true\n"
+
+[[case]]
+name = "r203_wait"
+rule = "R203"
+control = true
+plain = "builds"
+src = '''
+use std::sync::{Condvar, Mutex};
+
+pub fn ready(lock: &Mutex<bool>, signal: &Condvar) -> bool {
+    let guard = lock.lock().unwrap();
+    let guard = signal.wait(guard).unwrap();
+    *guard
+}
+'''
+
+[[case]]
+name = "r204_new_cyclic"
+rule = "R204"
+plain = "refused"
+src = '''
+use std::rc::{Rc, Weak};
+
+pub struct Node {
+    pub me: Weak<Node>,
+}
+
+pub fn node() -> Rc<Node> {
+    Rc::new_cyclic(|me| Node { me: me.clone() })
+}
+'''
+
+[[case]]
+name = "r205_ref_map"
+rule = "R205"
+note = "`Ref::map` is there for a cell of a sized type."
+plain = "builds"
+src = '''
+use std::cell::{Ref, RefCell};
+
+pub struct Pair {
+    pub left: u32,
+    pub right: u32,
+}
+
+pub fn left(cell: &RefCell<Pair>) -> Ref<'_, u32> {
+    Ref::map(cell.borrow(), |pair| &pair.left)
+}
+'''
+
+[[case]]
+name = "r205_ref_map_dyn"
+rule = "R205"
+note = "Rattle's docs say that a cell of a `dyn` has no `Ref::map`."
+plain = "refused"
+src = '''
+use std::cell::{Ref, RefCell};
+use std::rc::Rc;
+
+pub trait Shape {
+    fn sides(&self) -> &u32;
+}
+
+pub fn sides(cell: &Rc<RefCell<dyn Shape>>) -> Ref<'_, u32> {
+    Ref::map(cell.borrow(), |shape| shape.sides())
+}
+'''
+
+[[case]]
+name = "r205_borrow_dyn"
+rule = "R205"
+control = true
+note = "The same cell of a `dyn`, borrowed without `Ref::map`."
+plain = "builds"
+src = '''
+use std::cell::RefCell;
+use std::rc::Rc;
+
+pub trait Shape {
+    fn sides(&self) -> &u32;
+}
+
+pub fn sides(cell: &Rc<RefCell<dyn Shape>>) -> u32 {
+    *cell.borrow().sides()
+}
+'''
+
+[[case]]
+name = "r205_borrow"
+rule = "R205"
+control = true
+plain = "builds"
+src = '''
+use std::cell::RefCell;
+
+pub struct Pair {
+    pub left: u32,
+    pub right: u32,
+}
+
+pub fn left(cell: &RefCell<Pair>) -> u32 {
+    cell.borrow().left
+}
+'''
+
+# ---- What runs differently ------------------------------------------------
+
+[[case]]
+name = "r301_catch_unwind"
+rule = "R301"
+kind = "bin"
+plain = "builds"
+src = '''
+use std::panic::catch_unwind;
+
+fn main() {
+    let result = catch_unwind(|| {
+        panic!("boom");
+    });
+    if result.is_err() {
+        println!("caught");
+    }
+}
+'''
+
+[[case.run]]
+build = "plain"
+note = "The panic kills the process, so nothing is caught."
+killed = true
+stdout_lacks = "caught"
+
+[[case]]
+name = "r302_hash_seed"
+rule = "R302"
+kind = "bin"
+plain = "builds"
+src = '''
+use std::collections::HashMap;
+
+fn main() {
+    let mut map = HashMap::new();
+    for key in 0..64u32 {
+        map.insert(key, key);
+    }
+    let order: Vec<String> = map.keys().map(|key| key.to_string()).collect();
+    println!("{}", order.join(","));
+}
+'''
+
+[[case.run]]
+build = "plain"
+note = "With a fixed seed, every run lists the keys in the same order."
+same_each_time = 3
+
+[[case]]
+name = "r303_backtrace"
+rule = "R303"
+kind = "bin"
+plain = "builds"
+src = '''
+use std::backtrace::{Backtrace, BacktraceStatus};
+
+fn name(status: BacktraceStatus) -> &'static str {
+    match status {
+        BacktraceStatus::Unsupported => "unsupported",
+        BacktraceStatus::Disabled => "disabled",
+        BacktraceStatus::Captured => "captured",
+        _ => "other",
+    }
+}
+
+fn main() {
+    println!("{}", name(Backtrace::capture().status()));
+    println!("{}", name(Backtrace::force_capture().status()));
+}
+'''
+
+[[case.run]]
+build = "plain"
+stdout = "disabled\nunsupported\n"
+
+[[case]]
+name = "r304_panic_hook"
+rule = "R304"
+kind = "bin"
+plain = "builds"
+src = '''
+use std::any::Any;
+use std::panic;
+
+fn main() {
+    panic::set_hook(Box::new(|_| {
+        eprintln!("hook ran");
+    }));
+    let which = std::env::args().nth(1).unwrap_or_default();
+    let items = vec![1u32, 2, 3];
+    let nothing: Option<u32> = None;
+    let failed: Result<u32, u32> = Err(1);
+    match which.as_str() {
+        "macro" => panic!("boom"),
+        "expect" => {
+            failed.expect("no value");
+        }
+        "result" => {
+            failed.unwrap();
+        }
+        "any" => panic::panic_any(Box::new(1u32) as Box<dyn Any + Send>),
+        "index" => {
+            println!("{}", items[items.len() + which.len()]);
+        }
+        "option" => {
+            nothing.unwrap();
+        }
+        "overflow" => {
+            println!("{}", u32::MAX - 2 + which.len() as u32);
+        }
+        _ => {}
+    }
+}
+'''
+
+[[case.run]]
+build = "plain"
+args = ["macro"]
+killed = true
+stderr_has = "hook ran"
+
+[[case.run]]
+build = "plain"
+args = ["expect"]
+killed = true
+stderr_has = "hook ran"
+
+[[case.run]]
+build = "plain"
+args = ["result"]
+killed = true
+stderr_has = "hook ran"
+
+[[case.run]]
+build = "plain"
+args = ["any"]
+killed = true
+stderr_has = "hook ran"
+
+[[case.run]]
+build = "plain"
+args = ["index"]
+killed = true
+stderr_lacks = "hook ran"
+
+[[case.run]]
+build = "plain"
+args = ["option"]
+killed = true
+stderr_lacks = "hook ran"
+
+[[case.run]]
+build = "plain"
+args = ["overflow"]
+killed = true
+stderr_lacks = "hook ran"
+
+# ---- What a verdict needs -------------------------------------------------
+
+[[case]]
+name = "r401_unsafe"
+rule = "R401"
+init = "builds"
+proved = "refused"
+src = '''
+pub fn first(items: &[u32]) -> u32 {
+    if items.is_empty() {
+        return 0;
+    }
+    unsafe { *items.as_ptr() }
+}
+'''
+
+[[case]]
+name = "r402_foreign"
+rule = "R402"
+init = "builds"
+proved = "refused"
+src = '''
+unsafe extern "C" {
+    fn abs(x: i32) -> i32;
+}
+
+pub fn size(x: i32) -> i32 {
+    unsafe { abs(x) }
+}
+'''
+
+[[case]]
+name = "r403_export"
+rule = "R403"
+note = "The crate by itself is proved. What gets no verdict is the program that foreign code joins, which one crate can't show."
+init = "builds"
+proved = "builds"
+src = '''
+#[unsafe(no_mangle)]
+pub extern "C" fn add(a: i32, b: i32) -> i32 {
+    a.wrapping_add(b)
+}
+'''
+
+[[case]]
+name = "r404_iterator_count"
+rule = "R404"
+init = "builds"
+proved = "refused"
+src = '''
+pub struct Down(pub u32);
+
+impl Iterator for Down {
+    type Item = u32;
+
+    fn next(&mut self) -> Option<u32> {
+        if self.0 == 0 {
+            None
+        } else {
+            self.0 -= 1;
+            Some(self.0)
+        }
+    }
+
+    fn count(self) -> usize {
+        self.0 as usize
+    }
+}
+'''
+
+[[case]]
+name = "r404_iterator_plain"
+rule = "R404"
+control = true
+proved = "builds"
+src = '''
+pub struct Down(pub u32);
+
+impl Iterator for Down {
+    type Item = u32;
+
+    fn next(&mut self) -> Option<u32> {
+        if self.0 == 0 {
+            None
+        } else {
+            self.0 -= 1;
+            Some(self.0)
+        }
+    }
+}
+'''
+
+# ---- Settings for the Bazel rule ------------------------------------------
+
+[[case]]
+name = "r501_env"
+rule = "R501"
+plain = "refused"
+init = "builds"
+src = '''
+pub fn version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+'''
+
+[[case]]
+name = "r502_thread_local"
+rule = "R502"
+note = "Only a build with proofs needs the setting."
+plain = "builds"
+bare = "refused"
+init = "builds"
+proved = "builds"
+src = '''
+use std::cell::Cell;
+
+thread_local! {
+    static DEPTH: Cell<u32> = Cell::new(0);
+}
+
+pub fn enter() -> u32 {
+    DEPTH.with(|depth| {
+        depth.set(depth.get().wrapping_add(1));
+        depth.get()
+    })
+}
+'''
+
+[[case]]
+name = "r503_static_call"
+rule = "R503"
+note = "Only a build with proofs needs the setting."
+plain = "builds"
+bare = "refused"
+init = "builds"
+proved = "builds"
+src = '''
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static COUNT: AtomicUsize = AtomicUsize::new(0);
+
+pub fn next() -> usize {
+    COUNT.fetch_add(1, Ordering::Relaxed)
+}
+'''
+
+# ---- To review by hand, and notes -----------------------------------------
+
+[[case]]
+name = "r601_feature"
+rule = "R601"
+note = "Rattle's docs don't name the attribute. Its compiler refuses it as unknown."
+plain = "refused"
+src = '''
+#![feature(never_type)]
+
+pub fn one() -> u32 {
+    1
+}
+'''
+
+[[case]]
+name = "r602_impl_str"
+rule = "R602"
+note = "An impl of the crate's own trait for `str`, used by a method call."
+plain = "builds"
+src = '''
+pub trait Shout {
+    fn shout(&self) -> String;
+}
+
+impl Shout for str {
+    fn shout(&self) -> String {
+        self.to_uppercase()
+    }
+}
+
+pub fn hi() -> String {
+    "hi".shout()
+}
+'''
+
+[[case]]
+name = "r602_impl_str_bound"
+rule = "R602"
+note = "The same impl, asked to meet a bound."
+plain = "refused"
+src = '''
+pub trait Shout {
+    fn shout(&self) -> String;
+}
+
+impl Shout for str {
+    fn shout(&self) -> String {
+        self.to_uppercase()
+    }
+}
+
+fn loud<T: Shout + ?Sized>(text: &T) -> String {
+    text.shout()
+}
+
+pub fn hi() -> String {
+    loud("hi")
+}
+'''
+
+[[case]]
+name = "r603_no_std"
+rule = "R603"
+plain = "builds"
+src = '''
+#![no_std]
+
+extern crate alloc;
+
+use alloc::vec::Vec;
+
+pub fn empty() -> Vec<u8> {
+    Vec::new()
+}
+'''
+
+[[case]]
+name = "r604_other_targets"
+rule = "R604"
+note = "What a false `cfg` marks is erased, so it needn't even name things that exist."
+plain = "builds"
+src = '''
+#[cfg(windows)]
+pub fn home() -> u32 {
+    windows_only()
+}
+
+#[cfg(not(windows))]
+pub fn home() -> u32 {
+    1
+}
+
+#[cfg(target_feature = "avx2")]
+pub fn wide() -> u32 {
+    avx2_only()
+}
+'''
