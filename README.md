@@ -13,9 +13,9 @@ Both need only a Rust toolchain. They don't need Rattle, Bazel or Linux, and the
 
 ## Status
 
-Version 0.2 has three commands: `scan`, `init` and `rules`. Building, comparing and proving are [planned](#roadmap), not written.
+Version 0.3 has three commands: `scan`, `init` and `rules`. Building, comparing and proving are [planned](#roadmap), not written.
 
-The files that `init` writes follow Rattle's documentation and its own example of an outside project. They pass a check of their syntax and attribute names against Rattle's rule definitions, but **no Rattle build has run on them yet**.
+The files that `init` writes follow Rattle's documentation and its own example of an outside project. Rattle builds one small crate from them, without proofs and with them, and runs its test. That happens on GitHub whenever the code changes, with a [build of Rattle made by the community](https://github.com/rattle-tools/rattle-toolchain), not by Anthropic. **Nothing larger has been built**, so for any other crate the first build is the check.
 
 Rattle itself is a research preview that Anthropic doesn't maintain. Don't use it, or a port made with this tool, in production.
 
@@ -255,7 +255,7 @@ It reads syntax. It knows no types and runs no compiler, so **passing a scan doe
 `scan` and `init` are the first steps of a path from a Rust crate to a proved Rattle crate:
 
 1. `rattleify scan`: what stands in the way (done)
-2. `rattleify init`: write the Bazel files (done, and waiting for its first real build)
+2. `rattleify init`: write the Bazel files (done, and built by Rattle for one small crate)
 3. `rattleify build`: build without proofs, then with them, and report which modules are proved safe
 4. `rattleify diff`: run the rustc build and the Rattle build on the same inputs and compare, since overflow and panics behave differently
 5. `rattleify prove`: help an agent move chosen functions to plain Rattle and prove contracts for them

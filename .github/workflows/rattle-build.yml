@@ -59,14 +59,14 @@ jobs:
         working-directory: ${{ runner.temp }}/sample
         run: |
           echo "step=the build without proofs" >> "$GITHUB_ENV"
-          bazel build //... 2>&1 | tee "$RUNNER_TEMP/last.log"
+          bazel build //... 2>&1 | tee "$RUNNER_TEMP/unproved.log"
 
       - name: Run its tests
         shell: bash
         working-directory: ${{ runner.temp }}/sample
         run: |
           echo "step=the tests" >> "$GITHUB_ENV"
-          bazel test //... --test_output=errors 2>&1 | tee "$RUNNER_TEMP/last.log"
+          bazel test //... --test_output=errors 2>&1 | tee "$RUNNER_TEMP/tests.log"
 
       - name: Set it up again, with proofs
         shell: bash
@@ -78,18 +78,29 @@ jobs:
         working-directory: ${{ runner.temp }}/sample
         run: |
           echo "step=the build with proofs" >> "$GITHUB_ENV"
-          bazel build //... 2>&1 | tee "$RUNNER_TEMP/last.log"
+          bazel build //... 2>&1 | tee "$RUNNER_TEMP/proved.log"
 
       - name: Show what failed
         if: failure()
         shell: bash
         run: |
           # The log needs a sign-in to read. This note on the run's page doesn't.
-          text=$(tail -n 60 "$RUNNER_TEMP/last.log" 2>/dev/null | cut -c1-300 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+          last=$(ls -t "$RUNNER_TEMP"/*.log 2>/dev/null | head -n 1)
+          text=$(tail -n 60 "$last" 2>/dev/null | cut -c1-300 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
           echo "::error title=Failed at ${step:-the setup}::$text"
 
       - name: Say what was built
         if: success()
         shell: bash
         run: |
-          echo "::notice title=Rattle built the sample crate::without proofs, its tests, and with proofs. Toolchain rattle-tools 0.1.0."
+          # Bazel's own closing lines, so that the run's page shows what happened without
+          # the log, which needs a sign-in.
+          lines() { grep -E "Build completed|total actions|PASSED|FAILED|Executed [0-9]+ out of" "$RUNNER_TEMP/$1.log" | sed -E 's/^INFO: //' | cut -c1-200; }
+          text=$(
+            echo "Without proofs:"; lines unproved
+            echo "Its tests:"; lines tests
+            echo "With proofs:"; lines proved
+            echo "Bazel $(bazel --version | sed 's/^bazel //'), toolchain rattle-tools 0.1.0."
+          )
+          text=$(echo "$text" | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::notice title=Rattle built the sample crate::$text"

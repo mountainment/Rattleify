@@ -41,7 +41,9 @@ Each finding has `rule`, `severity`, `message`, and where it applies `file`, `li
 - `test_only: true` means that it is in test code.
 - `when` names a condition, such as a feature, that it depends on.
 
-The other severities are `behavior` (builds, but runs differently than under rustc), `proof` (needs proof work before it can be called safe), `setup` (a setting for the Bazel rule), `review` (a person has to look) and `info`.
+The other severities are `behavior` (builds, but runs differently than under rustc), `proof` (needs proof work before it can be called safe), `setup` (a setting for the Bazel rule), `review` (a person has to look) and `info`. They don't stop a build. Report them, and change code for them only if the user asks.
+
+Each crate also has its `dependencies`, each with a note on how Rattle can get it. A crate with a dependency is `needs-work` at best, even with no findings, because every dependency has to be brought in by hand.
 
 The JSON always lists every place. The text form (without `--json`) shows five per rule unless you add `--all`. A package named `my-crate` is reported as `my_crate`.
 
@@ -68,7 +70,9 @@ rattleify init <folder> --features a,b                # features besides Cargo's
 rattleify init <folder> --replace <file>              # write one file again, keep the rest
 ```
 
-`init` writes `MODULE.bazel`, `.bazelversion` and `.bazelrc` where the workspace starts, adds lines to `.gitignore`, and writes a `BUILD.bazel` beside each `Cargo.toml`. It ends with a "Left for you" list: do what it says.
+`init` writes `MODULE.bazel`, `.bazelversion` and `.bazelrc` where the workspace starts, adds lines to `.gitignore`, and writes a `BUILD.bazel` beside each `Cargo.toml`. It ends with a "Left for you" list, which is `notes` in the JSON: do what it says.
+
+`--rattle` names the `rattle/` folder of a checkout of anthropics/rattle. Without it, the files look for Rattle at `../rattle/rattle`, beside the module. If a `MODULE.bazel` that was written by hand is kept, the other files take Rattle's folder from it.
 
 - A file that is already there with other contents is kept. Use `--replace <file>` for the one file you mean. Don't use `--force` unless the user asks, since it replaces every file, hand edits included.
 - `init` exits with 0 even for a crate that a scan finds blocked. Its build fails until the scan is clean.

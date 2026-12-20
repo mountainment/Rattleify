@@ -179,6 +179,22 @@ fn find_rattle(given: Option<&str>, module_root: &Path) -> Result<Rattle, String
     })
 }
 
+/// The folder that a module file's `local_path_override` gives for Rattle, if it has one.
+fn overridden(module_text: &str) -> Option<String> {
+    for block in module_text.split("local_path_override").skip(1) {
+        let block = &block[..block.find(')').unwrap_or(block.len())];
+        let value = |key: &str| {
+            let rest = block[block.find(key)? + key.len()..].trim_start();
+            let rest = rest.strip_prefix('=')?.trim_start().strip_prefix('"')?;
+            Some(rest[..rest.find('"')?].to_string())
+        };
+        if value("module_name").as_deref() == Some("rattle") {
+            return value("path");
+        }
+    }
+    None
+}
+
 fn is_absolute(path: &str) -> bool {
     path.starts_with('/') || path.as_bytes().get(1) == Some(&b':')
 }
@@ -409,7 +425,7 @@ impl Writer<'_> {
 }
 
 pub fn run(module_root: &Path, crates: &[Crate], options: &Options) -> Result<Outcome, String> {
-    let rattle = find_rattle(options.rattle.as_deref(), module_root)?;
+    let mut rattle = find_rattle(options.rattle.as_deref(), module_root)?;
     let mut writer = Writer {
         module_root,
         options,
@@ -425,13 +441,27 @@ pub fn run(module_root: &Path, crates: &[Crate], options: &Options) -> Result<Ou
         // for itself where Rattle is.
         writer.notes.extend(rattle.note);
     } else {
-        let names_rattle =
-            fs::read_to_string(&module).is_ok_and(|text| text.contains("name = \"rattle\""));
-        if !names_rattle {
+        let kept = fs::read_to_string(&module).unwrap_or_default();
+        if !kept.contains("name = \"rattle\"") {
             writer.notes.push(format!(
                 "`MODULE.bazel` doesn't name Rattle. It needs `bazel_dep(name = \"rattle\")` and a `local_path_override` whose `path` is `{}`.",
                 rattle.path
             ));
+        }
+        // The kept file says where Rattle is. Unless `--rattle` says otherwise, the other
+        // files follow it.
+        if options.rattle.is_none()
+            && let Some(path) = overridden(&kept)
+        {
+            let folder = if is_absolute(&path) {
+                PathBuf::from(&path)
+            } else {
+                module_root.join(&path)
+            };
+            if is_rattle(&folder) {
+                rattle.bazel_version = bazel_version(&folder);
+            }
+            rattle.path = path;
         }
     }
     writer.put(
@@ -559,7 +589,7 @@ pub fn text(outcome: &Outcome) -> String {
         &mut out,
         "",
         "",
-        "These files follow Rattle's own example of a module outside its repository, `rattle/tests/outside`. rattleify hasn't run a Rattle build on them, so the first build is the check.",
+        "These files follow Rattle's own example of a module outside its repository, `rattle/tests/outside`. Rattle builds one small crate that was set up this way, in rattleify's own tests on GitHub. For any other crate, the first build is the check.",
     );
     out
 }
@@ -587,6 +617,17 @@ mod tests {
     fn line_endings_dont_make_a_file_differ() {
         assert!(same("a\r\nb\r\n", "a\nb\n"));
         assert!(!same("a\nb\n", "a\nc\n"));
+    }
+
+    #[test]
+    fn a_module_file_says_where_rattle_is() {
+        let written = module_file("../rattle/rattle");
+        assert_eq!(overridden(&written).as_deref(), Some("../rattle/rattle"));
+        let by_hand = "bazel_dep(name = \"rattle\")\nlocal_path_override(module_name=\"other\", path=\"/x\")\nlocal_path_override(\n    path = \"/srv/rattle/rattle\",\n    module_name = \"rattle\",\n)\n";
+        assert_eq!(overridden(by_hand).as_deref(), Some("/srv/rattle/rattle"));
+        assert_eq!(overridden("bazel_dep(name = \"rattle\")\n"), None);
+        let one_line = "bazel_dep(name = \"rattle\")\nlocal_path_override(module_name = \"rattle\", path = \"/srv/rattle/rattle\")\n";
+        assert_eq!(overridden(one_line).as_deref(), Some("/srv/rattle/rattle"));
     }
 
     #[test]

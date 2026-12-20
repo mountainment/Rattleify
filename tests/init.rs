@@ -482,6 +482,45 @@ fn a_module_that_was_kept_isnt_described_as_the_one_that_init_writes() {
 }
 
 #[test]
+fn the_other_files_follow_a_module_file_that_was_written_by_hand() {
+    let folder = sandbox("init-own-module");
+    let project = folder.join("project");
+    fs::write(
+        project.join("MODULE.bazel"),
+        "bazel_dep(name = \"rattle\")\nlocal_path_override(module_name = \"rattle\", path = \"/srv/rattle/rattle\")\n",
+    )
+    .unwrap();
+
+    let outcome = init_in(&project, &["."]);
+    assert_eq!(file(&outcome, "MODULE.bazel")["action"], "kept");
+    assert_eq!(file(&outcome, ".bazelrc")["action"], "wrote");
+    let bazelrc = fs::read_to_string(project.join(".bazelrc")).unwrap();
+    assert!(
+        bazelrc.contains("try-import /srv/rattle/rattle/user.bazelrc"),
+        "{bazelrc}"
+    );
+
+    // `--rattle` still decides, if it is given.
+    let outcome = init_in(
+        &project,
+        &[
+            ".",
+            "--rattle",
+            "/opt/other/rattle",
+            "--replace",
+            ".bazelrc",
+            "--dry-run",
+        ],
+    );
+    assert_eq!(file(&outcome, ".bazelrc")["action"], "would-replace");
+    assert!(
+        content(&outcome, ".bazelrc").contains("try-import /opt/other/rattle/user.bazelrc"),
+        "{}",
+        content(&outcome, ".bazelrc")
+    );
+}
+
+#[test]
 fn one_file_can_be_replaced_and_the_rest_kept() {
     let folder = sandbox("init-replace");
     let project = folder.join("project");
