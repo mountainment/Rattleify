@@ -1,0 +1,14 @@
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+mid = { path = "mid" }
+derive = { path = "derive" }
+
+[dev-dependencies]
+tester = { path = "tester" }
+
+[build-dependencies]
+maker = { path = "maker" }

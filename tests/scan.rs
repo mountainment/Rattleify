@@ -64,6 +64,80 @@ fn a_build_script_that_only_sets_flags_doesnt_block() {
 }
 
 #[test]
+fn deps_scans_the_crates_that_a_build_needs() {
+    let output = run(&["scan", "tree", "--deps", "--json"]);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+        panic!(
+            "no JSON ({error}): {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+    });
+    // The crate itself isn't blocked, but two of the crates that it needs are.
+    assert_eq!(report["crates"][0]["verdict"], "needs-work");
+    assert_eq!(output.status.code(), Some(1));
+
+    let tree = &report["dependency_tree"];
+    assert_eq!(tree["target"], "x86_64-unknown-linux-gnu");
+    assert_eq!(tree["blocked"], 2);
+    assert_eq!(tree["needs_work"], 1);
+    assert_eq!(tree["no_known_blockers"], 0);
+    // Not `tester`, which only the tests need, nor `maker`, which only a build script
+    // would, nor `under`, which only the procedural macro needs.
+    let crates = tree["crates"].as_array().unwrap();
+    let names: Vec<&str> = crates
+        .iter()
+        .map(|one| one["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["derive", "leaf", "mid"]);
+
+    let derive = &crates[0];
+    assert_eq!(derive["proc_macro"], true);
+    assert_eq!(derive["needed_by"], serde_json::json!(["app"]));
+    assert_eq!(derive["blockers"][0]["rule"], "R001");
+
+    let leaf = &crates[1];
+    assert_eq!(leaf["version"], "0.3.0");
+    assert_eq!(leaf["source"], "path");
+    assert_eq!(leaf["verdict"], "blocked");
+    assert_eq!(leaf["needed_by"], serde_json::json!(["app", "mid"]));
+    assert_eq!(leaf["blockers"][0]["rule"], "R101");
+    assert_eq!(leaf["blockers"][0]["places"], 1);
+    assert_eq!(
+        leaf["blockers"][0]["first"],
+        "src/lib.rs:1:1  `static mut CALLS`"
+    );
+    let path = leaf["path"].as_str().unwrap();
+    assert!(path.ends_with("tests/fixtures/tree/leaf"), "{path}");
+
+    let text = run(&["scan", "tree", "--deps"]);
+    let text = String::from_utf8_lossy(&text.stdout).into_owned();
+    assert!(
+        text.contains("leaf 0.3.0  BLOCKED  (needed by app > mid)"),
+        "{text}"
+    );
+    assert!(text.contains("mid 0.2.0"), "{text}");
+
+    // Without `--deps` nothing below the crate is looked at.
+    let (code, plain) = scan("tree");
+    assert_eq!(code, 0);
+    assert!(plain.get("dependency_tree").is_none());
+}
+
+#[test]
+fn deps_needs_a_lock_file_and_writes_none() {
+    let output = run(&["scan", "clean", "--deps"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("cargo generate-lockfile"), "{said}");
+    let lock = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/clean/Cargo.lock"
+    );
+    assert!(!std::path::Path::new(lock).exists());
+}
+
+#[test]
 fn a_blocked_crate_says_why() {
     let (code, report) = scan("blocked");
     let one = &report["crates"][0];

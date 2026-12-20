@@ -158,10 +158,64 @@ impl CrateReport {
     }
 }
 
+/// One rule that blocks a dependency.
+#[derive(Debug, Serialize)]
+pub struct Blocker {
+    pub rule: &'static str,
+    pub places: usize,
+    /// The first place, as a scan of the dependency prints it.
+    pub first: String,
+}
+
+/// A crate that the scanned crates depend on, and what a scan of it found.
+#[derive(Debug, Serialize)]
+pub struct DependencyReport {
+    /// The package's name, as Cargo has it.
+    pub name: String,
+    pub version: String,
+    /// `registry`, `git` or `path`.
+    pub source: &'static str,
+    /// The folder with its source. `rattleify scan` takes it for the full report.
+    pub path: String,
+    /// The crates from a scanned one down to the one that asks for this one.
+    pub needed_by: Vec<String>,
+    pub proc_macro: bool,
+    pub verdict: Verdict,
+    pub blockers: Vec<Blocker>,
+}
+
+/// What `scan --deps` found below the scanned crates.
+#[derive(Debug, Serialize)]
+pub struct DependencyTree {
+    /// The target that Cargo resolved them for.
+    pub target: &'static str,
+    pub blocked: usize,
+    pub needs_work: usize,
+    pub no_known_blockers: usize,
+    /// Blocked ones first, then by name.
+    pub crates: Vec<DependencyReport>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Report {
     pub rattleify: &'static str,
     /// The commit of anthropics/rattle that the rules were read from.
     pub rattle_commit: &'static str,
     pub crates: Vec<CrateReport>,
+    /// The crates that those depend on. Only `scan --deps` fills it in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dependency_tree: Option<DependencyTree>,
+}
+
+impl Report {
+    /// Whether a scanned crate, or a crate that one depends on, is blocked.
+    pub fn blocked(&self) -> bool {
+        self.crates
+            .iter()
+            .any(|one| one.verdict == Verdict::Blocked)
+            || self
+                .dependency_tree
+                .as_ref()
+                .is_some_and(|tree| tree.blocked > 0)
+    }
 }

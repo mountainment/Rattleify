@@ -8,6 +8,7 @@
 mod bazel;
 mod build_script;
 mod cfg;
+mod deps;
 mod init;
 mod manifest;
 mod model;
@@ -17,7 +18,7 @@ mod source;
 
 use bazel::Choices;
 use clap::{Parser, Subcommand};
-use model::{CrateReport, Finding, Report, Verdict};
+use model::{Blocker, CrateReport, DependencyReport, DependencyTree, Finding, Report, Verdict};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -37,6 +38,7 @@ enum Action {
     /// Report what in a crate Rattle refuses, changes or needs set up
     ///
     /// Exits with 0 if no crate is blocked, 1 if one is, and 2 if the scan couldn't run.
+    /// With `--deps`, a blocked dependency counts as well.
     Scan {
         /// A folder with a Cargo.toml: a package or a workspace
         #[arg(default_value = ".")]
@@ -47,6 +49,9 @@ enum Action {
         /// List every place a rule was found, not just the first few
         #[arg(long)]
         all: bool,
+        /// Scan the crates that it depends on as well. Needs Cargo and a Cargo.lock; Cargo downloads what it doesn't have yet
+        #[arg(long)]
+        deps: bool,
     },
     /// Write the Bazel files that a crate needs to build with Rattle
     ///
@@ -127,18 +132,19 @@ fn show(text: &str) -> std::io::Result<()> {
 /// Does what was asked, and gives what to print and the exit code.
 fn run(command: Action) -> Result<(String, u8), String> {
     match command {
-        Action::Scan { path, json, all } => {
-            let report = scan(&path)?;
+        Action::Scan {
+            path,
+            json,
+            all,
+            deps,
+        } => {
+            let report = scan(&path, deps)?;
             let text = if json {
                 as_json(&report)
             } else {
                 report::text(&report, all)
             };
-            let blocked = report
-                .crates
-                .iter()
-                .any(|one| one.verdict == Verdict::Blocked);
-            Ok((text, u8::from(blocked)))
+            Ok((text, u8::from(report.blocked())))
         }
         Action::Init {
             path,
@@ -208,7 +214,7 @@ struct Scanned {
     plan: bazel::Plan,
 }
 
-fn scan(path: &Path) -> Result<Report, String> {
+fn scan(path: &Path, with_dependencies: bool) -> Result<Report, String> {
     let module_root = bazel::module_root(path);
     let choices = Choices {
         module_root: &module_root,
@@ -216,13 +222,74 @@ fn scan(path: &Path) -> Result<Report, String> {
         default_features: true,
         proved: true,
     };
+    let dirs = manifest::discover(path)?;
     let mut crates = Vec::new();
-    for dir in manifest::discover(path)? {
-        crates.push(scan_package(&dir, &choices)?.report);
+    for dir in &dirs {
+        crates.push(scan_package(dir, &choices)?.report);
     }
+    let dependency_tree = if with_dependencies {
+        Some(dependency_tree(path, &dirs, &choices)?)
+    } else {
+        None
+    };
     Ok(Report {
         rattleify: env!("CARGO_PKG_VERSION"),
         rattle_commit: rules::RATTLE_COMMIT,
+        crates,
+        dependency_tree,
+    })
+}
+
+/// Scans each crate that the packages in `dirs` depend on.
+fn dependency_tree(
+    path: &Path,
+    dirs: &[PathBuf],
+    choices: &Choices,
+) -> Result<DependencyTree, String> {
+    let mut crates = Vec::new();
+    for found in deps::resolve(path, dirs)? {
+        let report = scan_package(&found.dir, choices)
+            .map_err(|error| format!("the dependency `{}`: {error}", found.name))?
+            .report;
+        let mut blockers: Vec<Blocker> = Vec::new();
+        for finding in report.findings.iter().filter(|finding| finding.blocks()) {
+            match blockers
+                .iter_mut()
+                .find(|blocker| blocker.rule == finding.rule)
+            {
+                Some(blocker) => blocker.places += 1,
+                None => blockers.push(Blocker {
+                    rule: finding.rule,
+                    places: 1,
+                    first: report::place(finding),
+                }),
+            }
+        }
+        crates.push(DependencyReport {
+            name: found.name,
+            version: found.version,
+            source: found.source,
+            path: found.dir.to_string_lossy().replace('\\', "/"),
+            needed_by: found.needed_by,
+            proc_macro: found.proc_macro,
+            verdict: report.verdict,
+            blockers,
+        });
+    }
+    let rank = |verdict: Verdict| match verdict {
+        Verdict::Blocked => 0,
+        Verdict::NeedsWork => 1,
+        Verdict::NoKnownBlockers => 2,
+    };
+    crates.sort_by(|a, b| {
+        (rank(a.verdict), &a.name, &a.version).cmp(&(rank(b.verdict), &b.name, &b.version))
+    });
+    let count = |verdict: Verdict| crates.iter().filter(|one| one.verdict == verdict).count();
+    Ok(DependencyTree {
+        target: deps::TARGET,
+        blocked: count(Verdict::Blocked),
+        needs_work: count(Verdict::NeedsWork),
+        no_known_blockers: count(Verdict::NoKnownBlockers),
         crates,
     })
 }

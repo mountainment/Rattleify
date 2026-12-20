@@ -1,7 +1,10 @@
 //! Prints a scan for people. The JSON form is the `Report` itself.
 
 use crate::manifest::count;
-use crate::model::{CrateReport, DependencyClass, DependencyKind, Finding, Report, Verdict};
+use crate::model::{
+    CrateReport, DependencyClass, DependencyKind, DependencyReport, DependencyTree, Finding,
+    Report, Verdict,
+};
 use crate::rules::{self, Rule, Severity};
 use std::fmt::Write;
 
@@ -34,6 +37,11 @@ pub fn text(report: &Report, all: bool) -> String {
         for one in &report.crates {
             let _ = writeln!(out, "  {:width$}  {}", one.name, one.verdict.label());
         }
+    }
+
+    if let Some(tree) = &report.dependency_tree {
+        out.push('\n');
+        dependency_tree(&mut out, tree, all);
     }
 
     let _ = writeln!(out, "\nTrue of every crate in Rattle's Rust dialect");
@@ -159,6 +167,86 @@ fn one_crate(out: &mut String, one: &CrateReport, all: bool) {
     }
 }
 
+/// The crates below the scanned ones: each blocked one with its blockers, then the rest.
+fn dependency_tree(out: &mut String, tree: &DependencyTree, all: bool) {
+    let total = tree.crates.len();
+    if total == 0 {
+        let _ = writeln!(
+            out,
+            "Dependencies: none that a build for x86-64 Linux needs"
+        );
+        return;
+    }
+    let _ = writeln!(
+        out,
+        "Dependencies that a build for x86-64 Linux needs: {}",
+        count(total, "crate", "crates")
+    );
+    let verdicts = [
+        (Verdict::Blocked, tree.blocked),
+        (Verdict::NeedsWork, tree.needs_work),
+        (Verdict::NoKnownBlockers, tree.no_known_blockers),
+    ];
+    for (verdict, number) in verdicts {
+        let _ = writeln!(out, "  {:17}  {number}", verdict.label());
+    }
+
+    let title = |one: &DependencyReport| format!("{} {}", one.name, one.version);
+    for one in tree
+        .crates
+        .iter()
+        .filter(|one| one.verdict == Verdict::Blocked)
+    {
+        let _ = writeln!(
+            out,
+            "\n  {}  BLOCKED  (needed by {})",
+            title(one),
+            one.needed_by.join(" > ")
+        );
+        for blocker in &one.blockers {
+            let rule = rules::rule(blocker.rule);
+            let times = if blocker.places > 1 {
+                format!("  ({} places)", blocker.places)
+            } else {
+                String::new()
+            };
+            let _ = writeln!(out, "    {}  {}{times}", rule.id, rule.title);
+            let _ = writeln!(out, "          {}", blocker.first);
+        }
+        let _ = writeln!(out, "    in {}", one.path);
+    }
+
+    for (verdict, heading) in [
+        (Verdict::NeedsWork, "Need work, with no blocker found"),
+        (Verdict::NoKnownBlockers, "No known blockers"),
+    ] {
+        let group: Vec<&DependencyReport> = tree
+            .crates
+            .iter()
+            .filter(|one| one.verdict == verdict)
+            .collect();
+        if group.is_empty() {
+            continue;
+        }
+        let _ = writeln!(out, "\n  {heading}");
+        if all {
+            for one in group {
+                let _ = writeln!(out, "    {}  in {}", title(one), one.path);
+            }
+        } else {
+            let names: Vec<String> = group.into_iter().map(title).collect();
+            wrapped(out, "    ", "    ", &names.join(", "));
+        }
+    }
+    out.push('\n');
+    wrapped(
+        out,
+        "  ",
+        "  ",
+        "A blocked dependency stops the crates that need it, unless you replace it or turn off what brings it in. `rattleify scan <folder>` gives one crate's full report, and `--all` or `--json` lists each folder.",
+    );
+}
+
 pub fn verdict_line(one: &CrateReport) -> String {
     let blocking: Vec<&Finding> = one
         .findings
@@ -188,7 +276,7 @@ pub fn verdict_line(one: &CrateReport) -> String {
     }
 }
 
-fn place(finding: &Finding) -> String {
+pub fn place(finding: &Finding) -> String {
     let mut line = String::new();
     if let Some(file) = &finding.file {
         line.push_str(file);
