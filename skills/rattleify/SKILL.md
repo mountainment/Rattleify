@@ -10,7 +10,7 @@ description: Check whether a Rust crate can be built with Rattle, Anthropic's ve
 Check that it is installed with `rattleify --version`. If it isn't:
 
 ```sh
-cargo install --git https://github.com/mountainment/Rattleify
+cargo install --git https://github.com/mountainment/Rattleify rattleify
 ```
 
 ## The steps

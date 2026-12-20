@@ -22,10 +22,10 @@ Rattle itself is a research preview that Anthropic doesn't maintain. Don't use i
 ## Install
 
 ```sh
-cargo install --git https://github.com/mountainment/Rattleify
+cargo install --git https://github.com/mountainment/Rattleify rattleify
 ```
 
-It needs Rust 1.88 or later. In a clone of this repository, `cargo install --path .` does the same.
+It needs Rust 1.88 or later. The name at the end is needed, because the repository also holds the small crates that the tests scan. In a clone of this repository, `cargo install --path .` does the same.
 
 ## Scan a crate
 
