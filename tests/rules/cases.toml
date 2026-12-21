@@ -482,6 +482,464 @@ pub fn r#type() -> u32 {
 }
 '''
 
+[[case]]
+name = "r118_impl_os_str"
+rule = "R118"
+plain = "refused"
+src = '''
+use std::ffi::OsStr;
+
+pub trait Named {
+    fn named(&self) -> usize;
+}
+
+impl Named for OsStr {
+    fn named(&self) -> usize {
+        self.len()
+    }
+}
+'''
+
+[[case]]
+name = "r118_impl_path"
+rule = "R118"
+plain = "refused"
+src = '''
+pub trait Named {
+    fn named(&self) -> usize;
+}
+
+impl Named for std::path::Path {
+    fn named(&self) -> usize {
+        1
+    }
+}
+'''
+
+[[case]]
+name = "r118_impl_dyn"
+rule = "R118"
+note = "An impl of a trait for a `dyn`."
+plain = "refused"
+src = '''
+pub trait Shape {
+    fn sides(&self) -> u32;
+}
+
+pub trait Named {
+    fn named(&self) -> u32;
+}
+
+impl Named for dyn Shape {
+    fn named(&self) -> u32 {
+        self.sides()
+    }
+}
+'''
+
+[[case]]
+name = "r118_impl_box_dyn"
+rule = "R118"
+control = true
+note = "The same impl for a `Box` of the `dyn`."
+plain = "builds"
+src = '''
+pub trait Shape {
+    fn sides(&self) -> u32;
+}
+
+pub trait Named {
+    fn named(&self) -> u32;
+}
+
+impl Named for Box<dyn Shape> {
+    fn named(&self) -> u32 {
+        self.sides()
+    }
+}
+
+pub fn count(shape: Box<dyn Shape>) -> u32 {
+    shape.named()
+}
+'''
+
+[[case]]
+name = "r118_impl_reference"
+rule = "R118"
+control = true
+note = "The same impl for the reference."
+plain = "builds"
+src = '''
+use std::ffi::OsStr;
+
+pub trait Named {
+    fn named(&self) -> usize;
+}
+
+impl Named for &OsStr {
+    fn named(&self) -> usize {
+        self.len()
+    }
+}
+
+pub fn length(text: &OsStr) -> usize {
+    text.named()
+}
+'''
+
+[[case]]
+name = "r119_partial_eq_str"
+rule = "R119"
+plain = "refused"
+src = '''
+pub struct Name(pub String);
+
+impl PartialEq<str> for Name {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+'''
+
+[[case]]
+name = "r119_borrow_path"
+rule = "R119"
+note = "`Borrow` takes `str` and a slice, and not a `Path`."
+plain = "refused"
+src = '''
+use std::borrow::Borrow;
+use std::path::{Path, PathBuf};
+
+pub struct Place(pub PathBuf);
+
+impl Borrow<Path> for Place {
+    fn borrow(&self) -> &Path {
+        &self.0
+    }
+}
+'''
+
+[[case]]
+name = "r119_bound"
+rule = "R119"
+note = "A bound with such an argument."
+plain = "refused"
+src = '''
+pub fn same<T: PartialEq<str>>(item: &T) -> bool {
+    *item == *"x"
+}
+'''
+
+[[case]]
+name = "r119_bound_target"
+rule = "R119"
+note = "A bound that names an associated type with no size."
+plain = "refused"
+src = '''
+use std::ops::Deref;
+
+pub fn length<S: Deref<Target = str>>(item: S) -> usize {
+    item.len()
+}
+
+pub fn three() -> usize {
+    length(String::from("abc"))
+}
+'''
+
+[[case]]
+name = "r119_partial_eq_reference"
+rule = "R119"
+control = true
+note = "The same impl with a `&str`."
+plain = "builds"
+src = '''
+pub struct Name(pub String);
+
+impl PartialEq<&str> for Name {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+
+pub fn is_root(name: &Name) -> bool {
+    *name == "root"
+}
+'''
+
+[[case]]
+name = "r119_conversions"
+rule = "R119"
+control = true
+note = "The conversions that Rattle takes: `AsRef` and `Borrow`, in an impl and in a bound."
+plain = "builds"
+src = '''
+use std::borrow::Borrow;
+use std::ffi::OsStr;
+use std::path::Path;
+
+pub struct Name(pub String);
+
+impl AsRef<str> for Name {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl AsRef<[u8]> for Name {
+    fn as_ref(&self) -> &[u8] {
+        self.0.as_bytes()
+    }
+}
+
+impl AsRef<OsStr> for Name {
+    fn as_ref(&self) -> &OsStr {
+        OsStr::new(&self.0)
+    }
+}
+
+impl Borrow<str> for Name {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
+}
+
+pub fn length<T: AsRef<str>>(item: T) -> usize {
+    item.as_ref().len()
+}
+
+pub fn absolute<P: AsRef<Path>>(item: P) -> bool {
+    item.as_ref().is_absolute()
+}
+
+pub fn both() -> (usize, bool) {
+    (length("abc"), absolute("/tmp"))
+}
+'''
+
+[[case]]
+name = "r120_library_trait_for_str"
+rule = "R120"
+plain = "refused"
+src = '''
+pub struct Name(pub String);
+
+impl PartialEq<Name> for str {
+    fn eq(&self, other: &Name) -> bool {
+        self == other.0
+    }
+}
+'''
+
+[[case]]
+name = "r120_associated_type"
+rule = "R120"
+note = "The crate's own trait, with an associated type."
+plain = "refused"
+src = '''
+pub trait Measured {
+    type Unit;
+
+    fn measure(&self) -> Self::Unit;
+}
+
+impl Measured for str {
+    type Unit = usize;
+
+    fn measure(&self) -> usize {
+        self.len()
+    }
+}
+'''
+
+[[case]]
+name = "r120_for_reference"
+rule = "R120"
+control = true
+note = "The same impl for `&str`."
+plain = "builds"
+src = '''
+pub struct Name(pub String);
+
+impl PartialEq<Name> for &str {
+    fn eq(&self, other: &Name) -> bool {
+        *self == other.0
+    }
+}
+'''
+
+[[case]]
+name = "r121_box_os_str"
+rule = "R121"
+plain = "refused"
+src = '''
+pub struct Holds {
+    pub inner: Option<Box<std::ffi::OsStr>>,
+}
+
+pub fn none() -> Holds {
+    Holds { inner: None }
+}
+'''
+
+[[case]]
+name = "r121_arc_c_str"
+rule = "R121"
+plain = "refused"
+src = '''
+use std::ffi::CStr;
+use std::sync::Arc;
+
+pub struct Holds {
+    pub inner: Option<Arc<CStr>>,
+}
+
+pub fn none() -> Holds {
+    Holds { inner: None }
+}
+'''
+
+[[case]]
+name = "r121_other_pointers"
+rule = "R121"
+control = true
+note = "A `Box<Path>`, an `Rc<str>` and a `Cow` of an `OsStr`."
+plain = "builds"
+src = '''
+use std::borrow::Cow;
+use std::ffi::OsStr;
+use std::path::Path;
+use std::rc::Rc;
+
+pub struct Holds<'a> {
+    pub path: Option<Box<Path>>,
+    pub text: Option<Rc<str>>,
+    pub borrowed: Option<Cow<'a, OsStr>>,
+}
+
+pub fn none<'a>() -> Holds<'a> {
+    Holds {
+        path: None,
+        text: None,
+        borrowed: None,
+    }
+}
+'''
+
+[[case]]
+name = "r122_deref_os_str"
+rule = "R122"
+plain = "refused"
+src = '''
+pub struct Name(pub String);
+
+impl std::ops::Deref for Name {
+    type Target = std::ffi::OsStr;
+
+    fn deref(&self) -> &std::ffi::OsStr {
+        std::ffi::OsStr::new(&self.0)
+    }
+}
+'''
+
+[[case]]
+name = "r122_deref_str"
+rule = "R122"
+control = true
+note = "`str` can be a `Target`."
+plain = "builds"
+src = '''
+pub struct Name(pub String);
+
+impl std::ops::Deref for Name {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+pub fn length(name: &Name) -> usize {
+    name.len()
+}
+'''
+
+[[case]]
+name = "r123_type_id"
+rule = "R123"
+plain = "refused"
+src = '''
+use std::any::TypeId;
+
+pub fn id<T: 'static>() -> TypeId {
+    TypeId::of::<T>()
+}
+'''
+
+[[case]]
+name = "r123_type_name"
+rule = "R123"
+plain = "refused"
+src = '''
+pub fn name<T>() -> &'static str {
+    std::any::type_name::<T>()
+}
+'''
+
+[[case]]
+name = "r123_any"
+rule = "R123"
+control = true
+note = "With `T: Any`, and for a type that is written out."
+plain = "builds"
+src = '''
+use std::any::{Any, TypeId};
+
+pub fn id<T: Any>() -> TypeId {
+    TypeId::of::<T>()
+}
+
+pub fn name<T: Any>() -> &'static str {
+    std::any::type_name::<T>()
+}
+
+pub fn same() -> bool {
+    id::<u32>() == TypeId::of::<u32>() && !name::<u32>().is_empty()
+}
+'''
+
+[[case]]
+name = "r124_own_type_of_str"
+rule = "R124"
+plain = "refused"
+src = '''
+pub struct Wrap<T: ?Sized> {
+    pub inner: Box<T>,
+}
+
+pub fn make() -> Wrap<str> {
+    Wrap { inner: "a".into() }
+}
+'''
+
+[[case]]
+name = "r124_own_type_of_string"
+rule = "R124"
+control = true
+note = "The same type, given a `String`."
+plain = "builds"
+src = '''
+pub struct Wrap<T: ?Sized> {
+    pub inner: Box<T>,
+}
+
+pub fn make() -> Wrap<String> {
+    Wrap {
+        inner: Box::new(String::from("a")),
+    }
+}
+'''
+
 # ---- The library ----------------------------------------------------------
 
 [[case]]
@@ -643,6 +1101,82 @@ pub struct Pair {
 
 pub fn left(cell: &RefCell<Pair>) -> u32 {
     cell.borrow().left
+}
+'''
+
+[[case]]
+name = "r206_flatten"
+rule = "R206"
+plain = "refused"
+src = '''
+use std::iter::Flatten;
+use std::slice::Iter;
+
+pub struct Walk<'a> {
+    pub inner: Flatten<Iter<'a, Vec<u8>>>,
+}
+
+pub fn walk(rows: &[Vec<u8>]) -> Walk<'_> {
+    Walk {
+        inner: rows.iter().flatten(),
+    }
+}
+'''
+
+[[case]]
+name = "r206_flatten_unnamed"
+rule = "R206"
+control = true
+note = "The same iterator, with its type left unwritten."
+plain = "builds"
+src = '''
+pub fn walk(rows: &[Vec<u8>]) -> impl Iterator<Item = &u8> {
+    rows.iter().flatten()
+}
+
+pub fn total(rows: &[Vec<u8>]) -> u32 {
+    walk(rows).map(|item| u32::from(*item)).sum()
+}
+'''
+
+[[case]]
+name = "r207_from_encoded_bytes"
+rule = "R207"
+plain = "refused"
+src = '''
+use std::ffi::OsStr;
+
+pub fn tail(text: &OsStr) -> &OsStr {
+    let bytes = text.as_encoded_bytes();
+    unsafe { OsStr::from_encoded_bytes_unchecked(&bytes[1..]) }
+}
+'''
+
+[[case]]
+name = "r207_into_boxed_os_str"
+rule = "R207"
+plain = "refused"
+src = '''
+use std::ffi::OsString;
+
+pub fn length(text: OsString) -> usize {
+    text.into_boxed_os_str().len()
+}
+'''
+
+[[case]]
+name = "r207_from_bytes"
+rule = "R207"
+control = true
+note = "What Linux has in its place, with no `unsafe`."
+plain = "builds"
+proved = "builds"
+src = '''
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+
+pub fn tail(text: &OsStr) -> &OsStr {
+    OsStr::from_bytes(&text.as_bytes()[1..])
 }
 '''
 
@@ -896,6 +1430,83 @@ impl Iterator for Down {
 }
 '''
 
+[[case]]
+name = "r405_downcast"
+rule = "R405"
+kind = "bin"
+note = "A program that reaches the function gets no verdict."
+init = "builds"
+proved = "refused"
+src = '''
+use std::any::Any;
+
+fn main() {
+    let value: Box<dyn Any> = Box::new(7u32);
+    let number = value.downcast::<u32>().ok().map(|number| *number);
+    println!("{number:?}");
+}
+'''
+
+[[case]]
+name = "r405_downcast_library"
+rule = "R405"
+note = "A library that calls it is proved. What gets no verdict is a program that uses the library."
+init = "builds"
+proved = "builds"
+src = '''
+use std::any::Any;
+
+pub fn number(value: Box<dyn Any>) -> Option<u32> {
+    value.downcast::<u32>().ok().map(|number| *number)
+}
+'''
+
+[[case]]
+name = "r405_downcast_ref"
+rule = "R405"
+control = true
+kind = "bin"
+note = "`downcast_ref` on a `dyn Any` is proved."
+proved = "builds"
+src = '''
+use std::any::Any;
+
+fn main() {
+    let value: Box<dyn Any> = Box::new(7u32);
+    let number = value.downcast_ref::<u32>().copied();
+    println!("{number:?}");
+}
+'''
+
+[[case]]
+name = "r406_as_ref_path"
+rule = "R406"
+init = "builds"
+proved = "refused"
+src = '''
+pub struct Name(pub String);
+
+impl AsRef<std::path::Path> for Name {
+    fn as_ref(&self) -> &std::path::Path {
+        std::path::Path::new(&self.0)
+    }
+}
+'''
+
+[[case]]
+name = "r406_path_new"
+rule = "R406"
+control = true
+note = "The path is made where it is wanted."
+proved = "builds"
+src = '''
+pub struct Name(pub String);
+
+pub fn absolute(name: &Name) -> bool {
+    std::path::Path::new(name.0.as_str()).is_absolute()
+}
+'''
+
 # ---- Settings for the Bazel rule ------------------------------------------
 
 [[case]]
@@ -987,9 +1598,121 @@ pub fn hi() -> String {
 '''
 
 [[case]]
-name = "r602_impl_str_bound"
-rule = "R602"
-note = "The same impl, asked to meet a bound."
+name = "r607_as_deref"
+rule = "R607"
+plain = "refused"
+src = '''
+pub struct Name(pub String);
+
+impl std::ops::Deref for Name {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+pub fn text(name: &Option<Name>) -> Option<&str> {
+    name.as_deref()
+}
+'''
+
+[[case]]
+name = "r607_as_deref_library"
+rule = "R607"
+note = "The crate has such a type, but this `Option` holds a `String`. rattleify can't tell, and lists the call."
+plain = "builds"
+src = '''
+pub struct Name(pub String);
+
+impl std::ops::Deref for Name {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+pub fn text(name: &Option<String>) -> Option<&str> {
+    name.as_deref()
+}
+'''
+
+[[case]]
+name = "r607_as_ref_map"
+rule = "R607"
+control = true
+note = "The same, without `as_deref`."
+plain = "builds"
+src = '''
+pub struct Name(pub String);
+
+impl std::ops::Deref for Name {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+pub fn text(name: &Option<Name>) -> Option<&str> {
+    name.as_ref().map(|name| &**name)
+}
+'''
+
+[[case]]
+name = "r608_borrow"
+rule = "R608"
+note = "`K: Borrow<Q>` names the parameter, and the call passes a `&str`."
+plain = "refused"
+src = '''
+use std::borrow::Borrow;
+
+pub fn has<K: Borrow<Q>, Q: ?Sized + Eq>(keys: &[K], key: &Q) -> bool {
+    keys.iter().any(|one| one.borrow() == key)
+}
+
+pub fn find(keys: &[String]) -> bool {
+    has(keys, "a")
+}
+'''
+
+[[case]]
+name = "r608_borrow_sized"
+rule = "R608"
+note = "The same function, called with a `&String`."
+plain = "builds"
+src = '''
+use std::borrow::Borrow;
+
+pub fn has<K: Borrow<Q>, Q: ?Sized + Eq>(keys: &[K], key: &Q) -> bool {
+    keys.iter().any(|one| one.borrow() == key)
+}
+
+pub fn find(keys: &[String], key: &String) -> bool {
+    has(keys, key)
+}
+'''
+
+[[case]]
+name = "r608_held"
+rule = "R608"
+note = "The parameter is in an `Option<&Q>` too."
+plain = "refused"
+src = '''
+pub fn has<Q: ?Sized + Eq>(first: Option<&Q>, key: &Q) -> bool {
+    first == Some(key)
+}
+
+pub fn find() -> bool {
+    has(Some("a"), "a")
+}
+'''
+
+[[case]]
+name = "r608_own_trait"
+rule = "R608"
+note = "The bound is a trait of the crate, which `str` can implement and a `&str` can't stand in for."
 plain = "refused"
 src = '''
 pub trait Shout {
@@ -1008,6 +1731,85 @@ fn loud<T: Shout + ?Sized>(text: &T) -> String {
 
 pub fn hi() -> String {
     loud("hi")
+}
+'''
+
+[[case]]
+name = "r608_just_borrowed"
+rule = "R608"
+control = true
+note = "The parameter is only borrowed, and its bounds are the library's."
+plain = "builds"
+src = '''
+use std::fmt::Display;
+
+pub fn show<P: ?Sized + Display>(item: &P) -> String {
+    item.to_string()
+}
+
+pub fn same<Q: ?Sized + Eq>(left: &Q, right: &Q) -> bool {
+    left == right
+}
+
+pub fn both() -> (String, bool) {
+    (show("a"), same("a", "b"))
+}
+'''
+
+[[case]]
+name = "r609_path"
+rule = "R609"
+plain = "refused"
+src = '''
+pub struct Name(pub String);
+
+impl PartialEq<Name> for &str {
+    fn eq(&self, other: &Name) -> bool {
+        *self == other.0
+    }
+}
+
+pub fn same(left: &str, right: &str) -> bool {
+    PartialEq::eq(left, right)
+}
+'''
+
+[[case]]
+name = "r609_path_sized"
+rule = "R609"
+note = "The same impl, and a call with two numbers. rattleify can't tell, and lists the call."
+plain = "builds"
+src = '''
+pub struct Name(pub String);
+
+impl PartialEq<Name> for &str {
+    fn eq(&self, other: &Name) -> bool {
+        *self == other.0
+    }
+}
+
+pub fn same(left: &u32, right: &u32) -> bool {
+    PartialEq::eq(left, right)
+}
+'''
+
+[[case]]
+name = "r609_operator"
+rule = "R609"
+control = true
+note = "The same comparison with the operator."
+plain = "builds"
+src = '''
+pub struct Name(pub String);
+
+impl PartialEq<Name> for &str {
+    fn eq(&self, other: &Name) -> bool {
+        *self == other.0
+    }
+}
+
+pub fn same(left: &str, right: &str) -> bool {
+    left == right
 }
 '''
 

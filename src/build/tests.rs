@@ -201,6 +201,7 @@ fn known() -> Vec<Known> {
                 found("R401", "src/lib.rs", 4),
                 found("R101", "src/lib.rs", 1),
             ],
+            outside: Vec::new(),
         },
         Known {
             dir: "raw".to_string(),
@@ -209,6 +210,7 @@ fn known() -> Vec<Known> {
                 found("R114", "src/lib.rs", 5),
                 found("R401", "src/lib.rs", 5),
             ],
+            outside: Vec::new(),
         },
     ]
 }
@@ -710,15 +712,167 @@ fn rattles_words_name_a_rule_where_the_scan_has_none() {
 }
 
 #[test]
+fn a_failed_proof_gets_the_rule_of_the_unsafe_inside_its_function() {
+    // The scan reports the `unsafe` block on line 615, in the function of line 612.
+    let mut inside = found("R401", "src/color.rs", 615);
+    inside.within = Some(612);
+    let mut overflow = found("R302", "src/color.rs", 613);
+    overflow.within = Some(612);
+    let known = [Known {
+        dir: "anstyle".to_string(),
+        findings: vec![overflow, inside],
+        outside: Vec::new(),
+    }];
+    let at = |step: &str, line: usize| Diagnostic {
+        pass: "build",
+        step: step.to_string(),
+        message: "`color-impl-DisplayBuffer-as_str` has goals that proofs/ doesn't answer"
+            .to_string(),
+        file: Some("anstyle/src/color.rs".to_string()),
+        line: Some(line),
+        column: Some(5),
+        rule: None,
+        text: String::new(),
+    };
+    assert_eq!(rule_for(&at("theorem", 612), &known), Some("R401"));
+    // Another function's proof isn't about that block.
+    assert_eq!(rule_for(&at("theorem", 640), &known), None);
+    // A step that compiles doesn't fail over proof work.
+    assert_eq!(rule_for(&at("bodies", 612), &known), None);
+}
+
+#[test]
+fn a_name_thats_missing_is_a_dependencys_if_the_crate_has_one_by_it() {
+    let known = [Known {
+        dir: "app".to_string(),
+        findings: Vec::new(),
+        outside: vec!["unic_emoji_char".to_string()],
+    }];
+    let missing = |name: &str, file: &str| Diagnostic {
+        pass: "compile",
+        step: "interface".to_string(),
+        message: format!("nothing named `{name}` is in scope"),
+        file: Some(file.to_string()),
+        line: Some(9),
+        column: Some(13),
+        rule: None,
+        text: String::new(),
+    };
+    assert_eq!(
+        rule_for(&missing("unic_emoji_char", "app/src/lib.rs"), &known),
+        Some("R004")
+    );
+    assert_eq!(
+        rule_for(&missing("Command", "app/src/lib.rs"), &known),
+        None
+    );
+    // Another crate of the module doesn't depend on it.
+    assert_eq!(
+        rule_for(&missing("unic_emoji_char", "other/src/lib.rs"), &known),
+        None
+    );
+}
+
+#[test]
+fn what_the_large_crate_ran_into_is_named() {
+    let said = |step: &str, message: &str| Diagnostic {
+        pass: "build",
+        step: step.to_string(),
+        message: message.to_string(),
+        file: None,
+        line: None,
+        column: None,
+        rule: None,
+        text: String::new(),
+    };
+    let rule = |step: &str, message: &str| rule_for(&said(step, message), &[]);
+    // A verdict's error has no place: it names the library function.
+    assert_eq!(
+        rule(
+            "verdict",
+            "the program needs `std::sync::arc::object::counts::unproved::impl-Arc-dyn-Any-Drop-Send-Sync-b::downcast`, which is foreign or which its crate's theorem leaves out"
+        ),
+        Some("R405")
+    );
+    assert_eq!(
+        rule(
+            "contracts",
+            "this impl owes `AsPath`'s `text: Self \u{2192} List \u{2115}`; export `builder-os_str-impl-AsRef-std-path-Path-for-OsStr-text` from specs/Impls.antt"
+        ),
+        Some("R406")
+    );
+    assert_eq!(
+        rule(
+            "interface",
+            "not supported yet: `str`, a slice or a `dyn` as an argument of this trait"
+        ),
+        Some("R119")
+    );
+    assert_eq!(
+        rule(
+            "interface",
+            "not supported yet: an impl for `str` or a slice, of another crate's trait or with an associated type"
+        ),
+        Some("R120")
+    );
+    assert_eq!(
+        rule(
+            "bodies",
+            "`A` doesn't implement `Any`, since `A` doesn't implement `Spelled`"
+        ),
+        Some("R123")
+    );
+    assert_eq!(
+        rule(
+            "bodies",
+            "this type or trait has no member `from_encoded_bytes_unchecked`"
+        ),
+        Some("R207")
+    );
+    assert_eq!(
+        rule(
+            "bodies",
+            "`OsString` has no method `into_boxed_os_str` in scope"
+        ),
+        Some("R207")
+    );
+    assert_eq!(
+        rule(
+            "bodies",
+            "`&Str` doesn't implement `ToTarget<Target = &str>`"
+        ),
+        Some("R607")
+    );
+    // The call is refused, where the scan has nothing: its finding is at the function.
+    assert_eq!(
+        rule(
+            "bodies",
+            "a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter"
+        ),
+        Some("R608")
+    );
+    // This one could be about any type with no size.
+    assert_eq!(
+        rule(
+            "interface",
+            "this has no size, so it has to be behind a reference, or in a type such as `Box`"
+        ),
+        None
+    );
+}
+
+#[test]
 fn a_crate_in_the_modules_own_folder_is_found_too() {
     let known = [
         Known {
             dir: String::new(),
             findings: vec![found("R201", "src/lib.rs", 3)],
+            outside: Vec::new(),
         },
         Known {
             dir: "inner".to_string(),
             findings: vec![found("R202", "src/lib.rs", 3)],
+            outside: Vec::new(),
         },
     ];
     let at = |file: &str| Diagnostic {
@@ -802,6 +956,7 @@ fn named(refusal: &Value) -> Vec<Option<&'static str>> {
     let known = [Known {
         dir: "case".to_string(),
         findings,
+        outside: Vec::new(),
     }];
     refusal["errors"]
         .as_array()

@@ -7,7 +7,8 @@
 use crate::cfg::{self, Gate};
 use crate::model::{Finding, Stats};
 use proc_macro2::{Ident, Span, TokenStream, TokenTree};
-use std::collections::HashSet;
+use quote::ToTokens;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use syn::punctuated::Punctuated;
@@ -242,6 +243,11 @@ fn scan_from(crate_dir: &Path, starts: &[Start], roots: usize) -> Scan {
         );
     }
 
+    let mut declared = Declared::default();
+    for loaded in &loader.loaded {
+        declared.visit_file(&loaded.file);
+    }
+
     let mut scan = Scan {
         findings: loader.findings,
         stats: loader.stats,
@@ -275,6 +281,10 @@ fn scan_from(crate_dir: &Path, starts: &[Start], roots: usize) -> Scan {
             needs_const_eval: false,
             tests: 0,
             std_hashes: std_hashes(&loaded.file),
+            std_names: std_names(&loaded.file),
+            declared: &declared,
+            functions: Vec::new(),
+            params: Vec::new(),
         };
         checker.visit_file(&loaded.file);
         scan.tests[loaded.root] += checker.tests;
@@ -552,6 +562,14 @@ struct Checker<'a> {
     tests: usize,
     /// Which of `HashMap` and `HashSet` this file imports from `std`.
     std_hashes: HashSet<String>,
+    /// Which of the library's names that a rule is about this file imports: `OsStr`,
+    /// `Path`, `CStr` and `Flatten`. A crate can have a type of its own by such a name.
+    std_names: HashSet<String>,
+    declared: &'a Declared,
+    /// The line of each `fn` around the code being checked, outermost first.
+    functions: Vec<usize>,
+    /// The type parameters in scope, outermost first.
+    params: Vec<Vec<Param>>,
 }
 
 impl Checker<'_> {
@@ -573,6 +591,7 @@ impl Checker<'_> {
         finding.line = Some(start.line);
         finding.column = Some(start.column + 1);
         finding.test_only = scope.test_only;
+        finding.within = self.functions.last().copied();
         let conditions: Vec<&String> = scope.when.iter().chain(extra).collect();
         if !conditions.is_empty() {
             let conditions: Vec<&str> = conditions.into_iter().map(String::as_str).collect();
@@ -730,6 +749,13 @@ impl Checker<'_> {
         if let syn::Safety::Unsafe(token) = &signature.safety {
             self.report("R401", format!("`unsafe fn {name}`"), token.span());
         }
+        for (parameter, why) in unsized_and_used(signature, self.declared) {
+            self.report(
+                "R608",
+                format!("`{parameter}: ?Sized` in `fn {name}`, {why}"),
+                parameter.span(),
+            );
+        }
     }
 
     fn foreign_block(&mut self, block: &syn::ItemForeignMod) {
@@ -815,16 +841,152 @@ impl Checker<'_> {
                 }
             }
         }
-        let unsized_self = match &*node.self_ty {
-            syn::Type::Slice(_) => Some("[T]"),
-            syn::Type::Path(self_path) if self_path.path.is_ident("str") => Some("str"),
+        let header = format!("impl {} for {}", shown(path), shown(&node.self_ty));
+        let own = self.sizeless(&node.self_ty);
+        // `str` and a slice have rules of their own, below.
+        if own.is_some_and(|kind| kind.is_library() || kind == Sizeless::Dyn) {
+            self.report("R118", format!("`{header}`"), node.self_ty.span());
+        }
+        // An argument of the trait that has no size, as in `PartialEq<str>`.
+        for (argument, kind) in self.sizeless_arguments(last) {
+            if name == "AsRef" && kind == Sizeless::Path {
+                self.report("R406", format!("`{header}`"), argument.span());
+            } else if impl_refuses(&name, kind) {
+                self.report("R119", format!("`{header}`"), argument.span());
+            }
+        }
+        if name == "Deref" {
+            for item in &node.items {
+                if let ImplItem::Type(target) = item
+                    && target.ident == "Target"
+                    && self.sizeless(&target.ty).is_some_and(Sizeless::is_library)
+                {
+                    self.report(
+                        "R122",
+                        format!(
+                            "`type Target = {}` for `{}`",
+                            shown(&target.ty),
+                            shown(&node.self_ty)
+                        ),
+                        target.ty.span(),
+                    );
+                }
+            }
+        }
+        if matches!(own, Some(Sizeless::Str | Sizeless::Slice)) {
+            // Rattle takes one only of a trait that this crate declares, with no associated type.
+            let has_type = node
+                .items
+                .iter()
+                .any(|item| matches!(item, ImplItem::Type(_)));
+            let rule = match self.declared.traits.get(&name) {
+                Some(false) if !has_type => "R602",
+                _ => "R120",
+            };
+            self.report(rule, format!("`{header}`"), node.self_ty.span());
+        }
+    }
+
+    /// Says whether a type is one that has no size. A crate can have its own `OsStr`,
+    /// `Path` or `CStr`, so a bare name counts only if the file imports the library's.
+    fn sizeless(&self, ty: &syn::Type) -> Option<Sizeless> {
+        match ty {
+            syn::Type::Slice(_) => Some(Sizeless::Slice),
+            syn::Type::TraitObject(_) => Some(Sizeless::Dyn),
+            syn::Type::Paren(inner) => self.sizeless(&inner.elem),
+            syn::Type::Group(inner) => self.sizeless(&inner.elem),
+            syn::Type::Path(path) if path.qself.is_none() => {
+                if path.path.is_ident("str") {
+                    return Some(Sizeless::Str);
+                }
+                let segments = &path.path.segments;
+                let last = segments.last()?;
+                if !last.arguments.is_empty() {
+                    return None;
+                }
+                let kind = match last.ident.to_string().as_str() {
+                    "OsStr" => Sizeless::OsStr,
+                    "Path" => Sizeless::Path,
+                    "CStr" => Sizeless::CStr,
+                    _ => return None,
+                };
+                let name = last.ident.to_string();
+                let from_library = if segments.len() == 1 {
+                    self.std_names.contains(&name)
+                } else {
+                    matches!(
+                        segments[0].ident.to_string().as_str(),
+                        "std" | "core" | "alloc"
+                    )
+                };
+                from_library.then_some(kind)
+            }
             _ => None,
+        }
+    }
+
+    /// The arguments of a trait that have no size: `str` in `PartialEq<str>`, and in
+    /// `Deref<Target = str>`.
+    fn sizeless_arguments<'s>(
+        &self,
+        segment: &'s syn::PathSegment,
+    ) -> Vec<(&'s syn::Type, Sizeless)> {
+        let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+            return Vec::new();
         };
-        if let Some(target) = unsized_self {
+        arguments
+            .args
+            .iter()
+            .filter_map(|argument| match argument {
+                syn::GenericArgument::Type(ty) => Some(ty),
+                syn::GenericArgument::AssocType(binding) => Some(&binding.ty),
+                _ => None,
+            })
+            .filter_map(|ty| self.sizeless(ty).map(|kind| (ty, kind)))
+            .collect()
+    }
+
+    /// The type parameter of this name, if one is in scope: whether a bound says that it
+    /// is `Any`, and whether all its bounds are ones that can't imply that.
+    fn param(&self, name: &str) -> Option<(bool, bool)> {
+        let (mut any, mut plain) = (false, true);
+        for scope in self.params.iter().rev() {
+            let mut declared = false;
+            for param in scope.iter().filter(|param| param.name == name) {
+                any |= param.any;
+                plain &= param.plain;
+                declared |= param.declared;
+            }
+            if declared {
+                return Some((any, plain));
+            }
+        }
+        None
+    }
+
+    /// Checks `TypeId::of::<T>()` and `type_name::<T>()` for a `T` that isn't `Any`.
+    fn type_identity(&mut self, path: &syn::Path, text: &str) {
+        let Some(last) = path.segments.last() else {
+            return;
+        };
+        let syn::PathArguments::AngleBracketed(arguments) = &last.arguments else {
+            return;
+        };
+        let Some(syn::GenericArgument::Type(argument)) = arguments.args.first() else {
+            return;
+        };
+        // The type's own name, or one inside it, as in `Vec<T>`.
+        let mut named = Named(Vec::new());
+        named.visit_type(argument);
+        let not_any = named
+            .0
+            .iter()
+            .any(|name| self.param(name) == Some((false, true)));
+        if not_any {
             self.report(
-                "R602",
-                format!("`impl {name} for {target}`"),
-                node.self_ty.span(),
+                "R123",
+                format!("`{text}::<{}>()`", shown(argument)),
+                argument.span(),
             );
         }
     }
@@ -958,6 +1120,83 @@ impl Checker<'_> {
         } else if last == "read_volatile" {
             self.report("R114", format!("`{text}`"), span);
         }
+
+        // What the library has in another shape, lacks, or hasn't proved.
+        let Some(segment) = path.segments.last() else {
+            return;
+        };
+        if matches!(last, "Box" | "Rc" | "Arc")
+            && let Some((inner, Sizeless::OsStr | Sizeless::CStr)) =
+                self.sizeless_arguments(segment).into_iter().next()
+        {
+            self.report("R121", format!("`{last}<{}>`", shown(inner)), span);
+        }
+        if count == 1
+            && self.declared.unsized_types.contains(last)
+            && let Some((inner, Sizeless::Str | Sizeless::Slice)) =
+                self.sizeless_arguments(segment).into_iter().next()
+        {
+            self.report("R124", format!("`{last}<{}>`", shown(inner)), span);
+        }
+        if count == 2
+            && let Some(header) = self.declared.reference_impls.get(before_last)
+        {
+            self.report(
+                "R609",
+                format!("`{text}(..)`, if it is given `&str`s or slices: the crate has `{header}`"),
+                span,
+            );
+        }
+        if last == "Flatten" && type_arguments(segment) == 1 {
+            let from_library = if count == 1 {
+                self.std_names.contains("Flatten")
+            } else {
+                segments.iter().any(|segment| segment == "iter")
+            };
+            if from_library {
+                self.report("R206", format!("`{}`", shown(path)), span);
+            }
+        }
+        if matches!(last, "from_encoded_bytes_unchecked" | "into_boxed_os_str") {
+            self.report("R207", format!("`{text}`"), span);
+        }
+        let unproved = match last {
+            "downcast" => matches!(before_last, "Box" | "Rc" | "Arc"),
+            "new_uninit" | "new_zeroed" | "write" => before_last == "Box",
+            "zeroed" => before_last == "MaybeUninit",
+            "spare_capacity_mut" => before_last == "Vec",
+            _ => false,
+        };
+        if unproved {
+            self.report("R405", format!("`{text}`"), span);
+        }
+        if (last == "of" && before_last == "TypeId")
+            || (last == "type_name" && matches!(before_last, "" | "any"))
+        {
+            self.type_identity(path, &text);
+        }
+    }
+
+    /// Checks what is inside an item that declares type parameters, or inside a function.
+    fn inside(
+        &mut self,
+        generics: Option<&syn::Generics>,
+        function: Option<&syn::Signature>,
+        check: impl FnOnce(&mut Self),
+    ) {
+        if let Some(generics) = generics {
+            self.params.push(params_of(generics));
+        }
+        if let Some(signature) = function {
+            self.functions.push(signature.fn_token.span().start().line);
+        }
+        check(self);
+        if function.is_some() {
+            self.functions.pop();
+        }
+        if generics.is_some() {
+            self.params.pop();
+        }
     }
 
     /// Checks a macro call by its name. `tokens` are its arguments.
@@ -1034,6 +1273,403 @@ impl Checker<'_> {
             }
         }
     }
+}
+
+/// A type that has no size.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sizeless {
+    Str,
+    Slice,
+    Dyn,
+    OsStr,
+    Path,
+    CStr,
+}
+
+impl Sizeless {
+    /// One of the library's own that Rattle has only as its pointers.
+    fn is_library(self) -> bool {
+        matches!(self, Sizeless::OsStr | Sizeless::Path | Sizeless::CStr)
+    }
+}
+
+/// Whether Rattle refuses an impl of this trait with an argument of this kind. Every
+/// answer here is one that its compiler gave.
+fn impl_refuses(name: &str, kind: Sizeless) -> bool {
+    match name {
+        "AsRef" => kind == Sizeless::CStr,
+        "AsMut" => kind == Sizeless::Str,
+        "Borrow" => matches!(kind, Sizeless::OsStr | Sizeless::Path),
+        "BorrowMut" => false,
+        _ => true,
+    }
+}
+
+/// The same for a bound, as in `T: PartialEq<str>` or `S: Deref<Target = str>`. A `dyn`
+/// there, and the conversions that weren't tried, are left alone.
+fn bound_refuses(name: &str, kind: Sizeless) -> bool {
+    match name {
+        "AsRef" | "AsMut" | "BorrowMut" => false,
+        "Borrow" => kind == Sizeless::Path,
+        _ => kind != Sizeless::Dyn,
+    }
+}
+
+/// The types that a piece of code names by one word, such as a type parameter.
+struct Named(Vec<String>);
+
+impl<'ast> Visit<'ast> for Named {
+    fn visit_type_path(&mut self, node: &'ast syn::TypePath) {
+        if node.qself.is_none()
+            && let Some(name) = node.path.get_ident()
+        {
+            self.0.push(name.to_string());
+        }
+        visit::visit_type_path(self, node);
+    }
+}
+
+/// How many type arguments a path's segment has.
+fn type_arguments(segment: &syn::PathSegment) -> usize {
+    match &segment.arguments {
+        syn::PathArguments::AngleBracketed(arguments) => arguments
+            .args
+            .iter()
+            .filter(|argument| matches!(argument, syn::GenericArgument::Type(_)))
+            .count(),
+        _ => 0,
+    }
+}
+
+/// A piece of code as text, without the spaces that printing its tokens adds.
+fn shown(code: &impl ToTokens) -> String {
+    code.to_token_stream()
+        .to_string()
+        .replace(" :: ", "::")
+        .replace(":: ", "::")
+        .replace(" < ", "<")
+        .replace("< ", "<")
+        .replace(" <", "<")
+        .replace(" >", ">")
+        .replace("& ", "&")
+        .replace(" ,", ",")
+        .replace("( ", "(")
+        .replace(" )", ")")
+}
+
+/// What the whole crate declares, for the rules that one file can't decide.
+#[derive(Default)]
+struct Declared {
+    /// Each trait of the crate, and whether it has an associated type.
+    traits: HashMap<String, bool>,
+    /// The crate's types that dereference to `str` or a slice.
+    text_derefs: Vec<String>,
+    /// The crate's own methods whose names a rule would take for the library's.
+    methods: HashSet<String>,
+    /// The crate's types that have a `?Sized` parameter.
+    unsized_types: HashSet<String>,
+    /// The traits that the crate implements for `&str` or `&[T]`, each with one such impl.
+    reference_impls: HashMap<String, String>,
+}
+
+/// The library's methods that a rule finds by name in a method call.
+const LIBRARY_METHODS: &[&str] = &["downcast", "spare_capacity_mut", "into_boxed_os_str"];
+
+impl<'ast> Visit<'ast> for Declared {
+    fn visit_item_trait(&mut self, node: &'ast syn::ItemTrait) {
+        let has_type = node
+            .items
+            .iter()
+            .any(|item| matches!(item, TraitItem::Type(_)));
+        self.traits.insert(node.ident.to_string(), has_type);
+        visit::visit_item_trait(self, node);
+    }
+
+    fn visit_item_struct(&mut self, node: &'ast syn::ItemStruct) {
+        if has_unsized(&node.generics) {
+            self.unsized_types.insert(node.ident.to_string());
+        }
+        visit::visit_item_struct(self, node);
+    }
+
+    fn visit_item_enum(&mut self, node: &'ast syn::ItemEnum) {
+        if has_unsized(&node.generics) {
+            self.unsized_types.insert(node.ident.to_string());
+        }
+        visit::visit_item_enum(self, node);
+    }
+
+    fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
+        if let Some((path, _)) = &node.trait_
+            && let Some(last) = path.segments.last()
+            && let syn::Type::Reference(reference) = &*node.self_ty
+            && (matches!(&*reference.elem, syn::Type::Slice(_))
+                || matches!(&*reference.elem, syn::Type::Path(to) if to.path.is_ident("str")))
+        {
+            self.reference_impls
+                .entry(last.ident.to_string())
+                .or_insert_with(|| format!("impl {} for {}", shown(path), shown(&node.self_ty)));
+        }
+        let derefs = node
+            .trait_
+            .as_ref()
+            .and_then(|(path, _)| path.segments.last())
+            .is_some_and(|last| last.ident == "Deref");
+        let to_text = node.items.iter().any(|item| match item {
+            ImplItem::Type(target) if target.ident == "Target" => match &target.ty {
+                syn::Type::Slice(_) => true,
+                syn::Type::Path(path) => path.path.is_ident("str"),
+                _ => false,
+            },
+            _ => false,
+        });
+        if derefs
+            && to_text
+            && let syn::Type::Path(own) = &*node.self_ty
+            && let Some(last) = own.path.segments.last()
+        {
+            let name = last.ident.to_string();
+            if !self.text_derefs.contains(&name) {
+                self.text_derefs.push(name);
+            }
+        }
+        visit::visit_item_impl(self, node);
+    }
+
+    fn visit_signature(&mut self, node: &'ast syn::Signature) {
+        let name = node.ident.to_string();
+        if LIBRARY_METHODS.contains(&name.as_str()) {
+            self.methods.insert(name);
+        }
+        visit::visit_signature(self, node);
+    }
+}
+
+/// A type parameter, or a `where` clause about one from further out.
+struct Param {
+    name: String,
+    /// It is declared here, not only bound here.
+    declared: bool,
+    /// A bound says that it is `Any`.
+    any: bool,
+    /// Its bounds here are all ones that can't imply `Any`.
+    plain: bool,
+}
+
+/// The library's traits that say nothing about `Any`. A trait of a crate can have `Any`
+/// above it, so a parameter with any other bound is left alone.
+const NOT_ANY: &[&str] = &[
+    "Send",
+    "Sync",
+    "Sized",
+    "Clone",
+    "Copy",
+    "Debug",
+    "Display",
+    "Default",
+    "PartialEq",
+    "Eq",
+    "PartialOrd",
+    "Ord",
+    "Hash",
+    "Unpin",
+];
+
+fn params_of(generics: &syn::Generics) -> Vec<Param> {
+    fn read(bounds: &Punctuated<syn::TypeParamBound, Token![+]>) -> (bool, bool) {
+        let (mut any, mut plain) = (false, true);
+        for bound in bounds {
+            match bound {
+                syn::TypeParamBound::Trait(bound) => {
+                    let name = bound
+                        .path
+                        .segments
+                        .last()
+                        .map(|last| last.ident.to_string())
+                        .unwrap_or_default();
+                    any |= name == "Any";
+                    plain &= NOT_ANY.contains(&name.as_str());
+                }
+                syn::TypeParamBound::Lifetime(_) => {}
+                _ => plain = false,
+            }
+        }
+        (any, plain)
+    }
+
+    let mut params = Vec::new();
+    for param in generics.type_params() {
+        let (any, plain) = read(&param.bounds);
+        params.push(Param {
+            name: param.ident.to_string(),
+            declared: true,
+            any,
+            plain,
+        });
+    }
+    let predicates = generics
+        .where_clause
+        .iter()
+        .flat_map(|clause| &clause.predicates);
+    for predicate in predicates {
+        if let syn::WherePredicate::Type(predicate) = predicate
+            && let syn::Type::Path(subject) = &predicate.bounded_ty
+            && let Some(name) = subject.path.get_ident()
+        {
+            let (any, plain) = read(&predicate.bounds);
+            params.push(Param {
+                name: name.to_string(),
+                declared: false,
+                any,
+                plain,
+            });
+        }
+    }
+    params
+}
+
+/// Whether a bound is `?Sized`.
+fn is_maybe_sized(bound: &syn::TypeParamBound) -> bool {
+    matches!(bound, syn::TypeParamBound::Trait(bound)
+        if bound.maybe.is_some() && bound.path.is_ident("Sized"))
+}
+
+/// Whether an item has a `?Sized` type parameter.
+fn has_unsized(generics: &syn::Generics) -> bool {
+    let in_where = generics
+        .where_clause
+        .iter()
+        .flat_map(|clause| &clause.predicates)
+        .any(|predicate| match predicate {
+            syn::WherePredicate::Type(predicate) => predicate.bounds.iter().any(is_maybe_sized),
+            _ => false,
+        });
+    in_where
+        || generics
+            .type_params()
+            .any(|param| param.bounds.iter().any(is_maybe_sized))
+}
+
+/// The `?Sized` type parameters of a function that a `&str` can't stand in for, each with
+/// the reason. Rattle takes one only where the function just borrows the parameter, and
+/// bounds it by library traits alone.
+fn unsized_and_used(signature: &syn::Signature, declared: &Declared) -> Vec<(Ident, String)> {
+    let generics = &signature.generics;
+    let names = |code: &dyn Fn(&mut Named), name: &str| {
+        let mut named = Named(Vec::new());
+        code(&mut named);
+        named.0.iter().any(|one| one == name)
+    };
+
+    // Each bound, with what it is on: as text, and as a name if it is just a name.
+    let mut bounds: Vec<(String, Option<String>, &syn::TypeParamBound)> = Vec::new();
+    for param in generics.type_params() {
+        let name = param.ident.to_string();
+        for bound in &param.bounds {
+            bounds.push((name.clone(), Some(name.clone()), bound));
+        }
+    }
+    let predicates = generics
+        .where_clause
+        .iter()
+        .flat_map(|clause| &clause.predicates);
+    for predicate in predicates {
+        if let syn::WherePredicate::Type(predicate) = predicate {
+            let name = match &predicate.bounded_ty {
+                syn::Type::Path(subject) => subject.path.get_ident().map(Ident::to_string),
+                _ => None,
+            };
+            for bound in &predicate.bounds {
+                bounds.push((shown(&predicate.bounded_ty), name.clone(), bound));
+            }
+        }
+    }
+
+    let mut found = Vec::new();
+    for param in generics.type_params() {
+        let name = param.ident.to_string();
+        let own = |subject: &Option<String>| subject.as_deref() == Some(name.as_str());
+        if !bounds
+            .iter()
+            .any(|(_, subject, bound)| own(subject) && is_maybe_sized(bound))
+        {
+            continue;
+        }
+        // A bound on something else that names it.
+        let other = bounds.iter().find(|(_, subject, bound)| {
+            !own(subject) && names(&|named| named.visit_type_param_bound(bound), &name)
+        });
+        // A bound of its own that is a trait of this crate.
+        let local = bounds.iter().find_map(|(_, subject, bound)| match bound {
+            syn::TypeParamBound::Trait(bound) if own(subject) => bound
+                .path
+                .get_ident()
+                .map(Ident::to_string)
+                .filter(|one| declared.traits.contains_key(one)),
+            _ => None,
+        });
+        // An argument that isn't just `&Q`, or the result.
+        let held = signature.inputs.iter().find_map(|input| {
+            let syn::FnArg::Typed(input) = input else {
+                return None;
+            };
+            let borrowed = matches!(&*input.ty, syn::Type::Reference(reference)
+                if matches!(&*reference.elem, syn::Type::Path(to) if to.path.is_ident(&name)));
+            (!borrowed && names(&|named| named.visit_type(&input.ty), &name))
+                .then(|| format!("which is in `{}`", shown(&input.ty)))
+        });
+        let returned = match &signature.output {
+            syn::ReturnType::Type(_, output) if names(&|named| named.visit_type(output), &name) => {
+                Some(format!("which is in the result, `{}`", shown(&**output)))
+            }
+            _ => None,
+        };
+        let why = if let Some((subject, _, bound)) = other {
+            Some(format!("which `{subject}: {}` names", shown(*bound)))
+        } else if let Some(local) = local {
+            Some(format!("bounded by this crate's `{local}`"))
+        } else {
+            held.or(returned)
+        };
+        if let Some(why) = why {
+            found.push((param.ident.clone(), why));
+        }
+    }
+    found
+}
+
+/// Which of `OsStr`, `Path`, `CStr` and `Flatten` a file imports from the library.
+fn std_names(file: &syn::File) -> HashSet<String> {
+    struct Imports(HashSet<String>);
+
+    impl<'ast> Visit<'ast> for Imports {
+        fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
+            let mut paths = Vec::new();
+            flatten_use(&node.tree, &mut Vec::new(), &mut paths);
+            for (segments, _) in paths {
+                let count = segments.len();
+                if count < 2 || !matches!(segments[0].as_str(), "std" | "core" | "alloc") {
+                    continue;
+                }
+                let names: &[&str] =
+                    match (segments[count - 2].as_str(), segments[count - 1].as_str()) {
+                        ("ffi", "*") => &["OsStr", "CStr"],
+                        ("path", "*") => &["Path"],
+                        ("iter", "*") => &["Flatten"],
+                        (_, "OsStr") => &["OsStr"],
+                        (_, "Path") => &["Path"],
+                        (_, "CStr") => &["CStr"],
+                        (_, "Flatten") => &["Flatten"],
+                        _ => &[],
+                    };
+                self.0.extend(names.iter().map(|name| name.to_string()));
+            }
+        }
+    }
+
+    let mut imports = Imports(HashSet::new());
+    imports.visit_file(file);
+    imports.0
 }
 
 fn is_arch(segments: &[String]) -> bool {
@@ -1151,7 +1787,15 @@ impl<'ast> Visit<'ast> for Checker<'_> {
             return;
         }
         self.item(item);
-        visit::visit_item(self, item);
+        let (generics, function) = match item {
+            Item::Fn(node) => (Some(&node.sig.generics), Some(&node.sig)),
+            Item::Impl(node) => (Some(&node.generics), None),
+            Item::Trait(node) => (Some(&node.generics), None),
+            _ => (None, None),
+        };
+        self.inside(generics, function, |checker| {
+            visit::visit_item(checker, item)
+        });
         self.leave();
     }
 
@@ -1171,7 +1815,14 @@ impl<'ast> Visit<'ast> for Checker<'_> {
             ImplItem::Const(node) => self.initializer("const", &node.ident, &node.expr),
             _ => {}
         }
-        visit::visit_impl_item(self, item);
+        let signature = match item {
+            ImplItem::Fn(node) => Some(&node.sig),
+            _ => None,
+        };
+        let generics = signature.map(|signature| &signature.generics);
+        self.inside(generics, signature, |checker| {
+            visit::visit_impl_item(checker, item)
+        });
         self.leave();
     }
 
@@ -1186,7 +1837,14 @@ impl<'ast> Visit<'ast> for Checker<'_> {
         if !self.enter(attrs) {
             return;
         }
-        visit::visit_trait_item(self, item);
+        let signature = match item {
+            TraitItem::Fn(node) => Some(&node.sig),
+            _ => None,
+        };
+        let generics = signature.map(|signature| &signature.generics);
+        self.inside(generics, signature, |checker| {
+            visit::visit_trait_item(checker, item)
+        });
         self.leave();
     }
 
@@ -1229,9 +1887,46 @@ impl<'ast> Visit<'ast> for Checker<'_> {
                 );
             }
             "read_volatile" => self.report("R114", "`.read_volatile()`", node.method.span()),
+            // A method of the crate's own by one of these names isn't the library's.
+            _ if self.declared.methods.contains(&name) => {}
+            // With no `::<T>` it is rarely the library's, whose result nothing else says.
+            "downcast" if node.turbofish.is_some() => {
+                let to = node.turbofish.as_ref().map(shown).unwrap_or_default();
+                self.report("R405", format!("`.downcast{to}()`"), node.method.span());
+            }
+            "spare_capacity_mut" => {
+                self.report("R405", "`.spare_capacity_mut()`", node.method.span());
+            }
+            "into_boxed_os_str" => {
+                self.report("R207", "`.into_boxed_os_str()`", node.method.span());
+            }
+            "as_deref" | "as_deref_mut" if !self.declared.text_derefs.is_empty() => {
+                let types = self.declared.text_derefs.join("` or `");
+                self.report(
+                    "R607",
+                    format!("`.{name}()`, if this is an `Option` of `{types}`"),
+                    node.method.span(),
+                );
+            }
             _ => {}
         }
         visit::visit_expr_method_call(self, node);
+    }
+
+    fn visit_trait_bound(&mut self, node: &'ast syn::TraitBound) {
+        if let Some(last) = node.path.segments.last() {
+            let name = last.ident.to_string();
+            for (argument, kind) in self.sizeless_arguments(last) {
+                if bound_refuses(&name, kind) {
+                    self.report(
+                        "R119",
+                        format!("`{}` in a bound", shown(&node.path)),
+                        argument.span(),
+                    );
+                }
+            }
+        }
+        visit::visit_trait_bound(self, node);
     }
 
     fn visit_path(&mut self, path: &'ast syn::Path) {
@@ -1280,6 +1975,8 @@ mod tests {
     fn check(source: &str) -> (Vec<Finding>, usize) {
         let file = syn::parse_file(source).expect("the test's source parses");
         let macros = HashSet::new();
+        let mut declared = Declared::default();
+        declared.visit_file(&file);
         let mut checker = Checker {
             file: "src/lib.rs",
             scopes: vec![Scope::default()],
@@ -1290,6 +1987,10 @@ mod tests {
             needs_const_eval: false,
             tests: 0,
             std_hashes: std_hashes(&file),
+            std_names: std_names(&file),
+            declared: &declared,
+            functions: Vec::new(),
+            params: Vec::new(),
         };
         checker.visit_file(&file);
         (checker.findings, checker.erased)
@@ -1505,5 +2206,394 @@ mod tests {
             rules("macro_rules! text { () => { &'static mut str }; }"),
             [""; 0]
         );
+    }
+
+    #[test]
+    fn impls_for_what_has_no_size() {
+        // The library's `OsStr`, `Path` and `CStr`, by a path or by an import.
+        assert_eq!(
+            rules("use std::ffi::OsStr; trait Named {} impl Named for OsStr {}"),
+            ["R118"]
+        );
+        assert_eq!(
+            rules("trait Named {} impl Named for std::path::Path {}"),
+            ["R118"]
+        );
+        assert_eq!(
+            rules("use std::ffi::OsStr; trait Named {} impl Named for &OsStr {}"),
+            [""; 0]
+        );
+        // A crate can have a type of its own by that name.
+        assert_eq!(
+            rules("struct OsStr(String); trait Named {} impl Named for OsStr {}"),
+            [""; 0]
+        );
+        // A `dyn` is refused in the same way, and its reference or `Box` isn't.
+        assert_eq!(
+            rules("trait Shape {} trait Named {} impl Named for dyn Shape {}"),
+            ["R118"]
+        );
+        assert_eq!(
+            rules(
+                "trait Shape {} trait Named {} impl Named for Box<dyn Shape> {} impl Named for &dyn Shape {}"
+            ),
+            [""; 0]
+        );
+        // A `dyn` as the target of a `Deref` is another matter, which no rule is about.
+        assert_eq!(
+            rules(
+                "trait Shape {} struct Holds(Box<dyn Shape>); impl std::ops::Deref for Holds { type Target = dyn Shape; fn deref(&self) -> &dyn Shape { &*self.0 } }"
+            ),
+            [""; 0]
+        );
+        // For `str` and a slice, the trait decides.
+        let own = "trait Named { fn n(&self) -> usize; }";
+        assert_eq!(
+            rules(&format!(
+                "{own} impl Named for str {{ fn n(&self) -> usize {{ 0 }} }}"
+            )),
+            ["R602"]
+        );
+        assert_eq!(
+            rules(&format!(
+                "{own} impl Named for [u8] {{ fn n(&self) -> usize {{ 0 }} }}"
+            )),
+            ["R602"]
+        );
+        assert_eq!(
+            rules(
+                "struct Name(String); impl PartialEq<Name> for str { fn eq(&self, other: &Name) -> bool { *self == other.0 } }"
+            ),
+            ["R120"]
+        );
+        assert_eq!(
+            rules(
+                "trait Named { type Out; fn n(&self) -> Self::Out; } impl Named for str { type Out = usize; fn n(&self) -> usize { 0 } }"
+            ),
+            ["R120"]
+        );
+    }
+
+    #[test]
+    fn trait_arguments_with_no_size() {
+        let name = "struct Name(String);";
+        let refused = [
+            "impl PartialEq<str> for Name { fn eq(&self, other: &str) -> bool { self.0 == other } }",
+            "impl PartialEq<[u8]> for Name { fn eq(&self, other: &[u8]) -> bool { self.0.as_bytes() == other } }",
+            "impl PartialEq<std::ffi::OsStr> for Name { fn eq(&self, other: &std::ffi::OsStr) -> bool { false } }",
+            "impl PartialEq<dyn std::fmt::Debug> for Name { fn eq(&self, other: &dyn std::fmt::Debug) -> bool { false } }",
+            "impl std::borrow::Borrow<std::path::Path> for Name { fn borrow(&self) -> &std::path::Path { todo!() } }",
+            "impl AsRef<std::ffi::CStr> for Name { fn as_ref(&self) -> &std::ffi::CStr { todo!() } }",
+            "impl AsMut<str> for Name { fn as_mut(&mut self) -> &mut str { &mut self.0 } }",
+        ];
+        for one in refused {
+            assert_eq!(rules(&format!("{name} {one}")), ["R119"], "{one}");
+        }
+        let taken = [
+            "impl PartialEq<&str> for Name { fn eq(&self, other: &&str) -> bool { self.0 == *other } }",
+            "impl AsRef<str> for Name { fn as_ref(&self) -> &str { &self.0 } }",
+            "impl AsRef<[u8]> for Name { fn as_ref(&self) -> &[u8] { self.0.as_bytes() } }",
+            "impl AsRef<std::ffi::OsStr> for Name { fn as_ref(&self) -> &std::ffi::OsStr { self.0.as_ref() } }",
+            "impl std::borrow::Borrow<str> for Name { fn borrow(&self) -> &str { &self.0 } }",
+            "impl From<Box<str>> for Name { fn from(text: Box<str>) -> Name { Name(text.into()) } }",
+            "impl<'a> From<&'a str> for Name { fn from(text: &'a str) -> Name { Name(text.into()) } }",
+        ];
+        for one in taken {
+            assert_eq!(rules(&format!("{name} {one}")), [""; 0], "{one}");
+        }
+        // An impl of `AsRef<Path>` builds, and owes a contract once the crate is proved.
+        assert_eq!(
+            rules(&format!(
+                "{name} impl AsRef<std::path::Path> for Name {{ fn as_ref(&self) -> &std::path::Path {{ std::path::Path::new(&self.0) }} }}"
+            )),
+            ["R406"]
+        );
+
+        // A bound is refused in the same way.
+        assert_eq!(
+            rules("fn same<T: PartialEq<str>>(item: &T) -> bool { *item == *\"x\" }"),
+            ["R119"]
+        );
+        assert_eq!(
+            rules("fn n<S: std::ops::Deref<Target = str>>(item: S) -> usize { item.len() }"),
+            ["R119"]
+        );
+        assert_eq!(
+            rules(
+                "fn n<S>(item: S) -> usize where S: std::ops::Deref<Target = [u8]> { item.len() }"
+            ),
+            ["R119"]
+        );
+        assert_eq!(
+            rules(
+                "fn n<T: std::borrow::Borrow<std::path::Path>>(item: T) -> bool { item.borrow().is_absolute() }"
+            ),
+            ["R119"]
+        );
+        let taken = [
+            "fn n<T: AsRef<str>>(item: T) -> usize { item.as_ref().len() }",
+            "fn n<T: AsRef<std::path::Path>>(item: T) -> bool { item.as_ref().is_absolute() }",
+            "fn n<T: std::borrow::Borrow<str>>(item: T) -> usize { item.borrow().len() }",
+            "fn n(item: impl Into<std::borrow::Cow<'static, str>>) -> usize { item.into().len() }",
+            "fn n(f: &dyn Fn(&str) -> usize) -> usize { f(\"abc\") }",
+            "fn fill<'a, C: Extend<&'a str>>(c: &mut C) { c.extend([\"a\"]); }",
+        ];
+        for one in taken {
+            assert_eq!(rules(one), [""; 0], "{one}");
+        }
+    }
+
+    #[test]
+    fn pointers_and_targets_with_no_size() {
+        assert_eq!(
+            rules("struct Holds { text: Box<std::ffi::OsStr> }"),
+            ["R121"]
+        );
+        assert_eq!(
+            rules("use std::ffi::CStr; use std::sync::Arc; struct Holds { text: Arc<CStr> }"),
+            ["R121"]
+        );
+        assert_eq!(
+            rules(
+                "use std::borrow::Cow; use std::ffi::OsStr; struct Holds<'a> { a: Box<std::path::Path>, b: Cow<'a, OsStr>, c: Box<str>, d: std::rc::Rc<[u8]> }"
+            ),
+            [""; 0]
+        );
+        let deref = |target: &str| {
+            format!(
+                "use std::ffi::OsStr; struct Name(std::ffi::OsString); impl std::ops::Deref for Name {{ type Target = {target}; fn deref(&self) -> &{target} {{ todo!() }} }}"
+            )
+        };
+        assert_eq!(rules(&deref("OsStr")), ["R122"]);
+        assert_eq!(rules(&deref("std::path::Path")), ["R122"]);
+        assert_eq!(rules(&deref("str")), [""; 0]);
+        assert_eq!(rules(&deref("[u8]")), [""; 0]);
+
+        // A type of the crate with a `?Sized` parameter can't be given `str`.
+        let wrap = "struct Wrap<T: ?Sized> { inner: Box<T> }";
+        assert_eq!(
+            rules(&format!("{wrap} fn make() -> Wrap<str> {{ todo!() }}")),
+            ["R124"]
+        );
+        assert_eq!(
+            rules(&format!("{wrap} fn make() -> Wrap<[u8]> {{ todo!() }}")),
+            ["R124"]
+        );
+        assert_eq!(
+            rules(&format!("{wrap} fn make() -> Wrap<String> {{ todo!() }}")),
+            [""; 0]
+        );
+        assert_eq!(
+            rules("struct Wrap<T> { inner: Box<T> } fn make() -> Wrap<Box<str>> { todo!() }"),
+            [""; 0]
+        );
+    }
+
+    #[test]
+    fn type_ids_need_any() {
+        let refused = [
+            "use std::any::TypeId; fn id<T: 'static>() -> TypeId { TypeId::of::<T>() }",
+            "use std::any::TypeId; fn id<T: Send + Sync + Clone + 'static>() -> TypeId { TypeId::of::<T>() }",
+            "use std::any::TypeId; fn id<T: 'static>() -> TypeId { TypeId::of::<Vec<T>>() }",
+            "fn name<T>() -> &'static str { std::any::type_name::<T>() }",
+            "use std::any::TypeId; struct Slot<T>(T); impl<T: 'static> Slot<T> { fn id(&self) -> TypeId { TypeId::of::<T>() } }",
+        ];
+        for one in refused {
+            assert_eq!(rules(one), ["R123"], "{one}");
+        }
+        let taken = [
+            "use std::any::{Any, TypeId}; fn id<T: Any>() -> TypeId { TypeId::of::<T>() }",
+            "use std::any::{Any, TypeId}; fn id<T>() -> TypeId where T: Any { TypeId::of::<T>() }",
+            "use std::any::TypeId; fn id() -> TypeId { TypeId::of::<u32>() }",
+            "fn name() -> &'static str { std::any::type_name::<Vec<u8>>() }",
+            // A trait of the crate can have `Any` above it.
+            "use std::any::{Any, TypeId}; trait Kind: Any {} fn id<T: Kind>() -> TypeId { TypeId::of::<T>() }",
+            // The method's own parameter hides the impl's.
+            "use std::any::{Any, TypeId}; struct Slot<T>(T); impl<T: 'static> Slot<T> { fn id<T: Any>(&self) -> TypeId { TypeId::of::<T>() } }",
+        ];
+        for one in taken {
+            assert_eq!(rules(one), [""; 0], "{one}");
+        }
+    }
+
+    #[test]
+    fn the_library_in_another_shape() {
+        assert_eq!(
+            rules(
+                "use std::iter::Flatten; use std::slice::Iter; struct Walk<'a> { inner: Flatten<Iter<'a, Vec<u8>>> }"
+            ),
+            ["R206"]
+        );
+        assert_eq!(
+            rules("struct Walk<'a> { inner: std::iter::Flatten<std::slice::Iter<'a, Vec<u8>>> }"),
+            ["R206"]
+        );
+        assert_eq!(
+            rules(
+                "use std::iter::Flatten; use std::slice::Iter; struct Walk<'a> { inner: Flatten<Iter<'a, Vec<u8>>, Iter<'a, u8>> }"
+            ),
+            [""; 0]
+        );
+        // A type of the crate's own by that name.
+        assert_eq!(
+            rules("struct Flatten<I>(I); struct Walk { inner: Flatten<u8> }"),
+            [""; 0]
+        );
+        assert_eq!(
+            rules(
+                "fn all(items: &[Vec<u8>]) -> impl Iterator<Item = &u8> { items.iter().flatten() }"
+            ),
+            [""; 0]
+        );
+
+        assert_eq!(
+            rules(
+                "fn text(bytes: &[u8]) -> &std::ffi::OsStr { unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(bytes) } }"
+            ),
+            ["R401", "R207"]
+        );
+        assert_eq!(
+            rules("fn boxed(text: std::ffi::OsString) -> usize { text.into_boxed_os_str().len() }"),
+            ["R207"]
+        );
+        assert_eq!(
+            rules(
+                "use std::os::unix::ffi::OsStrExt; fn text(bytes: &[u8]) -> &std::ffi::OsStr { std::ffi::OsStr::from_bytes(bytes) }"
+            ),
+            [""; 0]
+        );
+    }
+
+    #[test]
+    fn library_functions_without_a_proof() {
+        let unproved = [
+            "fn n(value: Box<dyn std::any::Any>) -> Option<u32> { value.downcast::<u32>().ok().map(|n| *n) }",
+            "use std::sync::Arc; fn n(value: Arc<dyn std::any::Any + Send + Sync>) -> bool { Arc::downcast::<u32>(value).is_ok() }",
+            "fn room() -> Box<std::mem::MaybeUninit<u32>> { Box::new_uninit() }",
+            "fn room() -> Box<std::mem::MaybeUninit<u32>> { Box::<u32>::new_zeroed() }",
+            "fn fill(room: Box<std::mem::MaybeUninit<u32>>) -> Box<u32> { Box::write(room, 7) }",
+            "fn room(items: &mut Vec<u8>) -> usize { items.spare_capacity_mut().len() }",
+            "use std::mem::MaybeUninit; fn zero() -> MaybeUninit<u32> { MaybeUninit::zeroed() }",
+        ];
+        for one in unproved {
+            assert_eq!(rules(one), ["R405"], "{one}");
+        }
+        let proved = [
+            "fn n(value: &dyn std::any::Any) -> bool { value.downcast_ref::<u32>().is_some() }",
+            "fn n(value: &dyn std::any::Any) -> bool { value.is::<u32>() }",
+            "use std::mem::MaybeUninit; fn room() -> MaybeUninit<u32> { MaybeUninit::uninit() }",
+            // A method of the crate's own by that name.
+            "struct Thing(u32); impl Thing { fn downcast<T>(&self) -> u32 { self.0 } } fn n(thing: &Thing) -> u32 { thing.downcast::<u8>() }",
+            // Another function named `write`.
+            "fn put(place: &mut u32) { unsafe_free::write(place, 7); }",
+        ];
+        for one in proved {
+            assert_eq!(rules(one), [""; 0], "{one}");
+        }
+    }
+
+    #[test]
+    fn an_unsafe_block_knows_its_function() {
+        let (findings, _) = check(
+            "struct Buffer;\nimpl Buffer {\n    fn text(&self) -> &str {\n        let bytes = self.bytes();\n        unsafe { std::str::from_utf8_unchecked(bytes) }\n    }\n}\nstatic mut COUNT: u32 = 0;\n",
+        );
+        let of = |rule: &str| findings.iter().find(|one| one.rule == rule).unwrap();
+        assert_eq!((of("R401").line, of("R401").within), (Some(5), Some(3)));
+        assert_eq!(of("R101").within, None);
+    }
+
+    #[test]
+    fn as_deref_on_the_crates_own_type() {
+        let own = "struct Name(String); impl std::ops::Deref for Name { type Target = str; fn deref(&self) -> &str { &self.0 } }";
+        let call = "fn text(name: &Option<Name>) -> Option<&str> { name.as_deref() }";
+        assert_eq!(rules(&format!("{own} {call}")), ["R607"]);
+        let (findings, _) = check(&format!("{own} {call}"));
+        assert_eq!(
+            findings[0].message,
+            "`.as_deref()`, if this is an `Option` of `Name`"
+        );
+        // With no such type in the crate, the `Option` holds a library type.
+        assert_eq!(
+            rules("fn text(name: &Option<String>) -> Option<&str> { name.as_deref() }"),
+            [""; 0]
+        );
+    }
+
+    #[test]
+    fn unsized_parameters_that_text_cant_stand_in_for() {
+        let message = |source: &str| {
+            let (findings, _) = check(source);
+            let found: Vec<_> = findings
+                .iter()
+                .map(|one| (one.rule, one.message.clone()))
+                .collect();
+            assert_eq!(found.len(), 1, "{source}: {found:?}");
+            assert_eq!(found[0].0, "R608", "{source}");
+            found[0].1.clone()
+        };
+        assert_eq!(
+            message(
+                "use std::borrow::Borrow; fn has<K: Borrow<Q>, Q: ?Sized + Eq>(keys: &[K], key: &Q) -> bool { keys.iter().any(|k| k.borrow() == key) }"
+            ),
+            "`Q: ?Sized` in `fn has`, which `K: Borrow<Q>` names"
+        );
+        assert_eq!(
+            message(
+                "use std::borrow::Borrow; fn has<K, Q>(keys: &[K], key: &Q) -> bool where K: Borrow<Q>, Q: ?Sized + Eq { keys.iter().any(|k| k.borrow() == key) }"
+            ),
+            "`Q: ?Sized` in `fn has`, which `K: Borrow<Q>` names"
+        );
+        assert_eq!(
+            message("fn has<Q: ?Sized + Eq>(a: Option<&Q>, b: &Q) -> bool { a == Some(b) }"),
+            "`Q: ?Sized` in `fn has`, which is in `Option<&Q>`"
+        );
+        assert_eq!(
+            message("fn same<Q: ?Sized>(a: &Q) -> &Q { a }"),
+            "`Q: ?Sized` in `fn same`, which is in the result, `&Q`"
+        );
+        assert_eq!(
+            message(
+                "trait Shout { fn shout(&self) -> String; } fn loud<T: Shout + ?Sized>(text: &T) -> String { text.shout() }"
+            ),
+            "`T: ?Sized` in `fn loud`, bounded by this crate's `Shout`"
+        );
+        // Just borrowed, and bounded by the library's traits alone.
+        let taken = [
+            "fn show<P: ?Sized + std::fmt::Display>(p: &P) -> String { p.to_string() }",
+            "fn eq<Q: ?Sized + Eq>(a: &Q, b: &Q) -> bool { a == b }",
+            "fn n<S: AsRef<str> + ?Sized>(s: &S) -> usize { s.as_ref().len() }",
+            "fn n<S: AsRef<str>>(s: &S) -> usize { s.as_ref().len() }",
+        ];
+        for one in taken {
+            assert_eq!(rules(one), [""; 0], "{one}");
+        }
+    }
+
+    #[test]
+    fn a_path_to_a_method_of_a_trait_with_an_impl_for_a_reference() {
+        let name = "struct Name(String);";
+        let call = "fn same(a: &str, b: &str) -> bool { PartialEq::eq(a, b) }";
+        let (findings, _) = check(&format!(
+            "{name} impl PartialEq<Name> for &str {{ fn eq(&self, other: &Name) -> bool {{ *self == other.0 }} }} {call}"
+        ));
+        let found: Vec<_> = findings
+            .iter()
+            .map(|one| (one.rule, &*one.message))
+            .collect();
+        assert_eq!(
+            found,
+            [(
+                "R609",
+                "`PartialEq::eq(..)`, if it is given `&str`s or slices: the crate has `impl PartialEq<Name> for &str`"
+            )]
+        );
+        // An impl for the crate's own type doesn't get in the way.
+        assert_eq!(
+            rules(&format!(
+                "{name} impl PartialEq<&str> for Name {{ fn eq(&self, other: &&str) -> bool {{ self.0 == *other }} }} {call}"
+            )),
+            [""; 0]
+        );
+        assert_eq!(rules(call), [""; 0]);
     }
 }

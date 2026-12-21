@@ -2,7 +2,7 @@
 
 Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 
-139 checks agree and 0 differ.
+231 checks agree and 0 differ.
 
 ## Every check
 
@@ -71,6 +71,54 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R117 | `r117_raw_name` | plain build | refused | refused | yes |
 | R117 | `r117_raw_keyword` | scan | doesn't report it | doesn't report it | yes |
 | R117 | `r117_raw_keyword` | plain build | builds | builds | yes |
+| R118 | `r118_impl_os_str` | scan | reports it | reports it | yes |
+| R118 | `r118_impl_os_str` | plain build | refused | refused | yes |
+| R118 | `r118_impl_path` | scan | reports it | reports it | yes |
+| R118 | `r118_impl_path` | plain build | refused | refused | yes |
+| R118 | `r118_impl_dyn` | scan | reports it | reports it | yes |
+| R118 | `r118_impl_dyn` | plain build | refused | refused | yes |
+| R118 | `r118_impl_box_dyn` | scan | doesn't report it | doesn't report it | yes |
+| R118 | `r118_impl_box_dyn` | plain build | builds | builds | yes |
+| R118 | `r118_impl_reference` | scan | doesn't report it | doesn't report it | yes |
+| R118 | `r118_impl_reference` | plain build | builds | builds | yes |
+| R119 | `r119_partial_eq_str` | scan | reports it | reports it | yes |
+| R119 | `r119_partial_eq_str` | plain build | refused | refused | yes |
+| R119 | `r119_borrow_path` | scan | reports it | reports it | yes |
+| R119 | `r119_borrow_path` | plain build | refused | refused | yes |
+| R119 | `r119_bound` | scan | reports it | reports it | yes |
+| R119 | `r119_bound` | plain build | refused | refused | yes |
+| R119 | `r119_bound_target` | scan | reports it | reports it | yes |
+| R119 | `r119_bound_target` | plain build | refused | refused | yes |
+| R119 | `r119_partial_eq_reference` | scan | doesn't report it | doesn't report it | yes |
+| R119 | `r119_partial_eq_reference` | plain build | builds | builds | yes |
+| R119 | `r119_conversions` | scan | doesn't report it | doesn't report it | yes |
+| R119 | `r119_conversions` | plain build | builds | builds | yes |
+| R120 | `r120_library_trait_for_str` | scan | reports it | reports it | yes |
+| R120 | `r120_library_trait_for_str` | plain build | refused | refused | yes |
+| R120 | `r120_associated_type` | scan | reports it | reports it | yes |
+| R120 | `r120_associated_type` | plain build | refused | refused | yes |
+| R120 | `r120_for_reference` | scan | doesn't report it | doesn't report it | yes |
+| R120 | `r120_for_reference` | plain build | builds | builds | yes |
+| R121 | `r121_box_os_str` | scan | reports it | reports it | yes |
+| R121 | `r121_box_os_str` | plain build | refused | refused | yes |
+| R121 | `r121_arc_c_str` | scan | reports it | reports it | yes |
+| R121 | `r121_arc_c_str` | plain build | refused | refused | yes |
+| R121 | `r121_other_pointers` | scan | doesn't report it | doesn't report it | yes |
+| R121 | `r121_other_pointers` | plain build | builds | builds | yes |
+| R122 | `r122_deref_os_str` | scan | reports it | reports it | yes |
+| R122 | `r122_deref_os_str` | plain build | refused | refused | yes |
+| R122 | `r122_deref_str` | scan | doesn't report it | doesn't report it | yes |
+| R122 | `r122_deref_str` | plain build | builds | builds | yes |
+| R123 | `r123_type_id` | scan | reports it | reports it | yes |
+| R123 | `r123_type_id` | plain build | refused | refused | yes |
+| R123 | `r123_type_name` | scan | reports it | reports it | yes |
+| R123 | `r123_type_name` | plain build | refused | refused | yes |
+| R123 | `r123_any` | scan | doesn't report it | doesn't report it | yes |
+| R123 | `r123_any` | plain build | builds | builds | yes |
+| R124 | `r124_own_type_of_str` | scan | reports it | reports it | yes |
+| R124 | `r124_own_type_of_str` | plain build | refused | refused | yes |
+| R124 | `r124_own_type_of_string` | scan | doesn't report it | doesn't report it | yes |
+| R124 | `r124_own_type_of_string` | plain build | builds | builds | yes |
 | R201 | `r201_command` | scan | reports it | reports it | yes |
 | R201 | `r201_command` | plain build | refused | refused | yes |
 | R202 | `r202_set_var` | scan | reports it | reports it | yes |
@@ -92,6 +140,17 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R205 | `r205_borrow_dyn` | plain build | builds | builds | yes |
 | R205 | `r205_borrow` | scan | doesn't report it | doesn't report it | yes |
 | R205 | `r205_borrow` | plain build | builds | builds | yes |
+| R206 | `r206_flatten` | scan | reports it | reports it | yes |
+| R206 | `r206_flatten` | plain build | refused | refused | yes |
+| R206 | `r206_flatten_unnamed` | scan | doesn't report it | doesn't report it | yes |
+| R206 | `r206_flatten_unnamed` | plain build | builds | builds | yes |
+| R207 | `r207_from_encoded_bytes` | scan | reports it | reports it | yes |
+| R207 | `r207_from_encoded_bytes` | plain build | refused | refused | yes |
+| R207 | `r207_into_boxed_os_str` | scan | reports it | reports it | yes |
+| R207 | `r207_into_boxed_os_str` | plain build | refused | refused | yes |
+| R207 | `r207_from_bytes` | scan | doesn't report it | doesn't report it | yes |
+| R207 | `r207_from_bytes` | plain build | builds | builds | yes |
+| R207 | `r207_from_bytes` | proved build | builds | builds | yes |
 | R301 | `r301_catch_unwind` | scan | reports it | reports it | yes |
 | R301 | `r301_catch_unwind` | plain build | builds | builds | yes |
 | R301 | `r301_catch_unwind` | run (plain) | The panic kills the process, so nothing is caught. | as the rule says | yes |
@@ -124,6 +183,19 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R404 | `r404_iterator_count` | proved build | refused | refused | yes |
 | R404 | `r404_iterator_plain` | scan | doesn't report it | doesn't report it | yes |
 | R404 | `r404_iterator_plain` | proved build | builds | builds | yes |
+| R405 | `r405_downcast` | scan | reports it | reports it | yes |
+| R405 | `r405_downcast` | init build | builds | builds | yes |
+| R405 | `r405_downcast` | proved build | refused | refused | yes |
+| R405 | `r405_downcast_library` | scan | reports it | reports it | yes |
+| R405 | `r405_downcast_library` | init build | builds | builds | yes |
+| R405 | `r405_downcast_library` | proved build | builds | builds | yes |
+| R405 | `r405_downcast_ref` | scan | doesn't report it | doesn't report it | yes |
+| R405 | `r405_downcast_ref` | proved build | builds | builds | yes |
+| R406 | `r406_as_ref_path` | scan | reports it | reports it | yes |
+| R406 | `r406_as_ref_path` | init build | builds | builds | yes |
+| R406 | `r406_as_ref_path` | proved build | refused | refused | yes |
+| R406 | `r406_path_new` | scan | doesn't report it | doesn't report it | yes |
+| R406 | `r406_path_new` | proved build | builds | builds | yes |
 | R501 | `r501_env` | scan | reports it | reports it | yes |
 | R501 | `r501_env` | plain build | refused | refused | yes |
 | R501 | `r501_env` | init build | builds | builds | yes |
@@ -141,8 +213,28 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R601 | `r601_feature` | plain build | refused | refused | yes |
 | R602 | `r602_impl_str` | scan | reports it | reports it | yes |
 | R602 | `r602_impl_str` | plain build | builds | builds | yes |
-| R602 | `r602_impl_str_bound` | scan | reports it | reports it | yes |
-| R602 | `r602_impl_str_bound` | plain build | refused | refused | yes |
+| R607 | `r607_as_deref` | scan | reports it | reports it | yes |
+| R607 | `r607_as_deref` | plain build | refused | refused | yes |
+| R607 | `r607_as_deref_library` | scan | reports it | reports it | yes |
+| R607 | `r607_as_deref_library` | plain build | builds | builds | yes |
+| R607 | `r607_as_ref_map` | scan | doesn't report it | doesn't report it | yes |
+| R607 | `r607_as_ref_map` | plain build | builds | builds | yes |
+| R608 | `r608_borrow` | scan | reports it | reports it | yes |
+| R608 | `r608_borrow` | plain build | refused | refused | yes |
+| R608 | `r608_borrow_sized` | scan | reports it | reports it | yes |
+| R608 | `r608_borrow_sized` | plain build | builds | builds | yes |
+| R608 | `r608_held` | scan | reports it | reports it | yes |
+| R608 | `r608_held` | plain build | refused | refused | yes |
+| R608 | `r608_own_trait` | scan | reports it | reports it | yes |
+| R608 | `r608_own_trait` | plain build | refused | refused | yes |
+| R608 | `r608_just_borrowed` | scan | doesn't report it | doesn't report it | yes |
+| R608 | `r608_just_borrowed` | plain build | builds | builds | yes |
+| R609 | `r609_path` | scan | reports it | reports it | yes |
+| R609 | `r609_path` | plain build | refused | refused | yes |
+| R609 | `r609_path_sized` | scan | reports it | reports it | yes |
+| R609 | `r609_path_sized` | plain build | builds | builds | yes |
+| R609 | `r609_operator` | scan | doesn't report it | doesn't report it | yes |
+| R609 | `r609_operator` | plain build | builds | builds | yes |
 | R603 | `r603_no_std` | scan | reports it | reports it | yes |
 | R603 | `r603_no_std` | plain build | builds | builds | yes |
 | R604 | `r604_other_targets` | scan | reports it | reports it | yes |
@@ -171,15 +263,39 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 - `r115_iterator_fold`, plain: `error: delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own`
 - `r116_expr_2021`, plain: `error: these rules are malformed, or have an unsupported fragment`
 - `r117_raw_name`, plain: `error: `r#` can't come before this word; it is for keywords such as `type``
+- `r118_impl_os_str`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r118_impl_path`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r118_impl_dyn`, plain: `error: not supported yet: an impl of a trait for a `dyn`; write it for a pointer, such as `&dyn A` or `Box<dyn A>``
+- `r119_partial_eq_str`, plain: `error: not supported yet: `str`, a slice or a `dyn` as an argument of this trait`
+- `r119_borrow_path`, plain: `error: not supported yet: `str`, a slice or a `dyn` as an argument of this trait`
+- `r119_bound`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r119_bound_target`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r120_library_trait_for_str`, plain: `error: not supported yet: an impl for `str` or a slice, of another crate's trait or with an associated type`
+- `r120_associated_type`, plain: `error: not supported yet: an impl for `str` or a slice, of another crate's trait or with an associated type`
+- `r121_box_os_str`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r121_arc_c_str`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r122_deref_os_str`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r123_type_id`, plain: `error: `T` doesn't implement `Any`, since `T` doesn't implement `Spelled``
+- `r123_type_name`, plain: `error: `T` doesn't implement `Any`, since `T` doesn't implement `Spelled``
+- `r124_own_type_of_str`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
 - `r201_command`, plain: `error: nothing named `Command` is in scope`
 - `r202_set_var`, plain: `error: nothing named `set_var` is in scope`
 - `r204_new_cyclic`, plain: `error: this type or trait has no member `new_cyclic``
 - `r205_ref_map_dyn`, plain: `error: this type or trait has no member `map``
+- `r206_flatten`, plain: `error: these generic arguments don't fit`
+- `r207_from_encoded_bytes`, plain: `error: this type or trait has no member `from_encoded_bytes_unchecked``
+- `r207_into_boxed_os_str`, plain: `error: `OsString` has no method `into_boxed_os_str` in scope`
 - `r401_unsafe`, proved: `error: no rule proves this statement: this makes or follows a raw pointer`
 - `r402_foreign`, proved: `error: a proved function uses `r402_foreign::abs`, which is foreign and unsafe`
 - `r404_iterator_count`, proved: `error: `impl-Iterator-for-Down-count` has goals that proofs/ doesn't answer`
+- `r405_downcast`, proved: `error: the program needs `alloc::object::unproved::impl-Box-dyn-Any-Drop-b::downcast`, which is foreign or which its crate's theorem leaves out`
+- `r406_as_ref_path`, proved: `error: this impl owes `AsPath`'s `text: Self → List ℕ`; export `impl-AsRef-std-path-Path-for-Name-text` from specs/Impls.antt, or from proofs/Impls.antt if it is only a proof. If a method's proof needs a contract on a helper or a closure, rename a .rs file to .rt`
 - `r501_env`, plain: `error: the build gives no variable of this name, as with `--env``
 - `r502_thread_local`, bare: `error: the codegen interfaces don't describe `std::thread::local_key::LocalKey`, so one is out of date, or a constant needs it and the crate's rule lacks `const_eval = True``
 - `r503_static_call`, bare: `error: the codegen interfaces don't describe `core::sync::atomic::plain::Atomic`, so one is out of date, or a constant needs it and the crate's rule lacks `const_eval = True``
 - `r601_feature`, plain: `error: unknown attribute`
-- `r602_impl_str_bound`, plain: `error: a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter`
+- `r607_as_deref`, plain: `error: `&Name` doesn't implement `ToTarget<Target = &str>``
+- `r608_borrow`, plain: `error: a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter`
+- `r608_held`, plain: `error: a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter`
+- `r608_own_trait`, plain: `error: a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter`
+- `r609_path`, plain: `error: a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter`

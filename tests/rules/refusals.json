@@ -84,7 +84,7 @@
   "case": "r101_static_mut",
   "rule": "R101",
   "build": "plain",
-  "step": "interface",
+  "step": "object",
   "errors": [
    {
     "message": "not supported yet: `static mut`",
@@ -174,7 +174,7 @@
   "case": "r105_asm",
   "rule": "R105",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "nothing named `arch` is in scope",
@@ -204,7 +204,7 @@
   "case": "r106_core_arch",
   "rule": "R106",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "nothing named `arch` is in scope",
@@ -254,7 +254,7 @@
   "case": "r108_derive",
   "rule": "R108",
   "build": "plain",
-  "step": "interface",
+  "step": "object",
   "errors": [
    {
     "message": "nothing named `serde` is in scope",
@@ -294,7 +294,7 @@
   "case": "r110_extern_system",
   "rule": "R110",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "not supported yet: an `extern fn` whose ABI isn't \"C\"",
@@ -314,7 +314,7 @@
   "case": "r111_extern_static",
   "rule": "R111",
   "build": "plain",
-  "step": "object",
+  "step": "interface",
   "errors": [
    {
     "message": "not supported yet: statics in `extern` blocks",
@@ -344,7 +344,7 @@
   "case": "r112_link",
   "rule": "R112",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "unknown attribute",
@@ -374,7 +374,7 @@
   "case": "r113_global_allocator",
   "rule": "R113",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "nothing named `GlobalAlloc` is in scope",
@@ -454,7 +454,7 @@
   "case": "r115_iterator_fold",
   "rule": "R115",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own",
@@ -511,6 +511,306 @@
   ]
  },
  {
+  "case": "r118_impl_os_str",
+  "rule": "R118",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
+    "file": "src/lib.rs",
+    "line": 7
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R118",
+    "file": "src/lib.rs",
+    "line": 7
+   }
+  ]
+ },
+ {
+  "case": "r118_impl_path",
+  "rule": "R118",
+  "build": "plain",
+  "step": "object",
+  "errors": [
+   {
+    "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
+    "file": "src/lib.rs",
+    "line": 5
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R118",
+    "file": "src/lib.rs",
+    "line": 5
+   }
+  ]
+ },
+ {
+  "case": "r118_impl_dyn",
+  "rule": "R118",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "not supported yet: an impl of a trait for a `dyn`; write it for a pointer, such as `&dyn A` or `Box<dyn A>`",
+    "file": "src/lib.rs",
+    "line": 9
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R118",
+    "file": "src/lib.rs",
+    "line": 9
+   }
+  ]
+ },
+ {
+  "case": "r119_partial_eq_str",
+  "rule": "R119",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "not supported yet: `str`, a slice or a `dyn` as an argument of this trait",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R119",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ]
+ },
+ {
+  "case": "r119_borrow_path",
+  "rule": "R119",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "not supported yet: `str`, a slice or a `dyn` as an argument of this trait",
+    "file": "src/lib.rs",
+    "line": 6
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R119",
+    "file": "src/lib.rs",
+    "line": 6
+   }
+  ]
+ },
+ {
+  "case": "r119_bound",
+  "rule": "R119",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R119",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ]
+ },
+ {
+  "case": "r119_bound_target",
+  "rule": "R119",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R119",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ]
+ },
+ {
+  "case": "r120_library_trait_for_str",
+  "rule": "R120",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "not supported yet: an impl for `str` or a slice, of another crate's trait or with an associated type",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R120",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ]
+ },
+ {
+  "case": "r120_associated_type",
+  "rule": "R120",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "not supported yet: an impl for `str` or a slice, of another crate's trait or with an associated type",
+    "file": "src/lib.rs",
+    "line": 7
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R120",
+    "file": "src/lib.rs",
+    "line": 7
+   }
+  ]
+ },
+ {
+  "case": "r121_box_os_str",
+  "rule": "R121",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
+    "file": "src/lib.rs",
+    "line": 2
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R121",
+    "file": "src/lib.rs",
+    "line": 2
+   }
+  ]
+ },
+ {
+  "case": "r121_arc_c_str",
+  "rule": "R121",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
+    "file": "src/lib.rs",
+    "line": 5
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R121",
+    "file": "src/lib.rs",
+    "line": 5
+   }
+  ]
+ },
+ {
+  "case": "r122_deref_os_str",
+  "rule": "R122",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
+    "file": "src/lib.rs",
+    "line": 4
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R122",
+    "file": "src/lib.rs",
+    "line": 4
+   }
+  ]
+ },
+ {
+  "case": "r123_type_id",
+  "rule": "R123",
+  "build": "plain",
+  "step": "object",
+  "errors": [
+   {
+    "message": "`T` doesn't implement `Any`, since `T` doesn't implement `Spelled`",
+    "file": "src/lib.rs",
+    "line": 4
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R123",
+    "file": "src/lib.rs",
+    "line": 4
+   }
+  ]
+ },
+ {
+  "case": "r123_type_name",
+  "rule": "R123",
+  "build": "plain",
+  "step": "object",
+  "errors": [
+   {
+    "message": "`T` doesn't implement `Any`, since `T` doesn't implement `Spelled`",
+    "file": "src/lib.rs",
+    "line": 2
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R123",
+    "file": "src/lib.rs",
+    "line": 2
+   }
+  ]
+ },
+ {
+  "case": "r124_own_type_of_str",
+  "rule": "R124",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
+    "file": "src/lib.rs",
+    "line": 5
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R124",
+    "file": "src/lib.rs",
+    "line": 5
+   }
+  ]
+ },
+ {
   "case": "r201_command",
   "rule": "R201",
   "build": "plain",
@@ -534,7 +834,7 @@
   "case": "r202_set_var",
   "rule": "R202",
   "build": "plain",
-  "step": "bodies",
+  "step": "object",
   "errors": [
    {
     "message": "nothing named `set_var` is in scope",
@@ -597,6 +897,71 @@
     "rule": "R205",
     "file": "src/lib.rs",
     "line": 9
+   }
+  ]
+ },
+ {
+  "case": "r206_flatten",
+  "rule": "R206",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "these generic arguments don't fit",
+    "file": "src/lib.rs",
+    "line": 5
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R206",
+    "file": "src/lib.rs",
+    "line": 5
+   }
+  ]
+ },
+ {
+  "case": "r207_from_encoded_bytes",
+  "rule": "R207",
+  "build": "plain",
+  "step": "object",
+  "errors": [
+   {
+    "message": "this type or trait has no member `from_encoded_bytes_unchecked`",
+    "file": "src/lib.rs",
+    "line": 5
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R207",
+    "file": "src/lib.rs",
+    "line": 5
+   },
+   {
+    "rule": "R401",
+    "file": "src/lib.rs",
+    "line": 5
+   }
+  ]
+ },
+ {
+  "case": "r207_into_boxed_os_str",
+  "rule": "R207",
+  "build": "plain",
+  "step": "object",
+  "errors": [
+   {
+    "message": "`OsString` has no method `into_boxed_os_str` in scope",
+    "file": "src/lib.rs",
+    "line": 4
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R207",
+    "file": "src/lib.rs",
+    "line": 4
    }
   ]
  },
@@ -671,6 +1036,44 @@
   ]
  },
  {
+  "case": "r405_downcast",
+  "rule": "R405",
+  "build": "proved",
+  "step": "verdict",
+  "errors": [
+   {
+    "message": "the program needs `alloc::object::unproved::impl-Box-dyn-Any-Drop-b::downcast`, which is foreign or which its crate's theorem leaves out"
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R405",
+    "file": "src/main.rs",
+    "line": 5
+   }
+  ]
+ },
+ {
+  "case": "r406_as_ref_path",
+  "rule": "R406",
+  "build": "proved",
+  "step": "contracts",
+  "errors": [
+   {
+    "message": "this impl owes `AsPath`'s `text: Self → List ℕ`; export `impl-AsRef-std-path-Path-for-Name-text` from specs/Impls.antt, or from proofs/Impls.antt if it is only a proof. If a method's proof needs a contract on a helper or a closure, rename a .rs file to .rt",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R406",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ]
+ },
+ {
   "case": "r501_env",
   "rule": "R501",
   "build": "plain",
@@ -734,7 +1137,7 @@
   "case": "r601_feature",
   "rule": "R601",
   "build": "plain",
-  "step": "object",
+  "step": "interface",
   "errors": [
    {
     "message": "unknown attribute",
@@ -751,8 +1154,68 @@
   ]
  },
  {
-  "case": "r602_impl_str_bound",
-  "rule": "R602",
+  "case": "r607_as_deref",
+  "rule": "R607",
+  "build": "plain",
+  "step": "object",
+  "errors": [
+   {
+    "message": "`&Name` doesn't implement `ToTarget<Target = &str>`",
+    "file": "src/lib.rs",
+    "line": 12
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R607",
+    "file": "src/lib.rs",
+    "line": 12
+   }
+  ]
+ },
+ {
+  "case": "r608_borrow",
+  "rule": "R608",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter",
+    "file": "src/lib.rs",
+    "line": 8
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R608",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ]
+ },
+ {
+  "case": "r608_held",
+  "rule": "R608",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter",
+    "file": "src/lib.rs",
+    "line": 6
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R608",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ]
+ },
+ {
+  "case": "r608_own_trait",
+  "rule": "R608",
   "build": "plain",
   "step": "bodies",
   "errors": [
@@ -767,6 +1230,31 @@
     "rule": "R602",
     "file": "src/lib.rs",
     "line": 5
+   },
+   {
+    "rule": "R608",
+    "file": "src/lib.rs",
+    "line": 11
+   }
+  ]
+ },
+ {
+  "case": "r609_path",
+  "rule": "R609",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter",
+    "file": "src/lib.rs",
+    "line": 10
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R609",
+    "file": "src/lib.rs",
+    "line": 10
    }
   ]
  }

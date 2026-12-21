@@ -164,8 +164,14 @@ pub fn plan(package: &Package, scan: &Scan, choices: &Choices, logic: Option<Log
     let mut test_deps = Vec::new();
     let mut unlabeled = Vec::new();
     let mut stand_ins = Vec::new();
+    // Only a rule that runs tests can use a test-only dependency.
+    let has_tests = scan.tests.iter().any(|count| *count > 0)
+        || logic.as_ref().is_some_and(|logic| logic.replay.is_some());
     for dependency in &package.dependencies {
         if dependency.optional && !enabled.dependencies.contains(&dependency.key) {
+            continue;
+        }
+        if dependency.kind == DependencyKind::Dev && !has_tests {
             continue;
         }
         // A port's logic needs only the crates that it names.

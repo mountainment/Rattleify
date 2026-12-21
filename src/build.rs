@@ -53,6 +53,9 @@ pub struct Known {
     /// module's own folder.
     pub dir: String,
     pub findings: Vec<Finding>,
+    /// The crates that it depends on and that aren't in a folder of their own, by the
+    /// names that the code calls them. Nothing builds one of those for Rattle.
+    pub outside: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -574,20 +577,32 @@ const SAID: &[(&[&str], &str)] = &[
         "R116",
     ),
     (&["`r#` can't come before this word"], "R117"),
+    (&["as an argument of this trait"], "R119"),
+    (
+        &["an impl for `str` or a slice, of another crate's trait"],
+        "R120",
+    ),
+    (&["doesn't implement `Any`, since"], "R123"),
     (&["has no member `new_cyclic`"], "R204"),
+    (&["no member `from_encoded_bytes_unchecked`"], "R207"),
+    (&["has no method `into_boxed_os_str`"], "R207"),
     (&["no rule proves this statement"], "R401"),
     (&["which is foreign and unsafe"], "R402"),
+    (&["the program needs `", "::unproved::"], "R405"),
+    (&["this impl owes `AsPath`"], "R406"),
     (&["the build gives no variable of this name"], "R501"),
     (&["LocalKey`", "lacks `const_eval = True`"], "R502"),
     (&["lacks `const_eval = True`"], "R503"),
-    (&["a type parameter can't be `str`"], "R602"),
+    (&["doesn't implement `ToTarget<"], "R607"),
+    (&["a type parameter can't be `str`"], "R608"),
 ];
 
 /// The rule that the scan reported on the error's own line, or else the rule that
 /// Rattle's words name.
 fn rule_for(diagnostic: &Diagnostic, known: &[Known]) -> Option<&'static str> {
-    let on_the_line = || {
-        let (file, line) = (diagnostic.file.as_deref()?, diagnostic.line?);
+    // The crate that the error's file is in, and the file's path below that crate.
+    let home = || {
+        let file = diagnostic.file.as_deref()?;
         let within = |one: &&Known| {
             one.dir.is_empty()
                 || file
@@ -598,7 +613,10 @@ fn rule_for(diagnostic: &Diagnostic, known: &[Known]) -> Option<&'static str> {
             .iter()
             .filter(within)
             .max_by_key(|one| one.dir.len())?;
-        let rest = file[home.dir.len()..].trim_start_matches('/');
+        Some((home, file[home.dir.len()..].trim_start_matches('/')))
+    };
+    let on_the_line = || {
+        let ((home, rest), line) = (home()?, diagnostic.line?);
         // An error of a step that proves is about proof work, and one of a step that
         // compiles is about something that Rattle refuses.
         let order = if proves(&diagnostic.step) {
@@ -616,11 +634,38 @@ fn rule_for(diagnostic: &Diagnostic, known: &[Known]) -> Option<&'static str> {
             .min_by_key(|(rank, _)| *rank)
             .map(|(_, rule)| rule)
     };
-    on_the_line().or_else(|| {
-        SAID.iter()
-            .find(|(words, _)| words.iter().all(|word| diagnostic.message.contains(word)))
-            .map(|(_, rule)| *rule)
-    })
+    // Rattle reports a proof that failed at the function, and the scan reports the
+    // `unsafe` inside it, some lines down.
+    let in_the_function = || {
+        let ((home, rest), line) = (home()?, diagnostic.line?);
+        if !proves(&diagnostic.step) {
+            return None;
+        }
+        home.findings
+            .iter()
+            .find(|finding| {
+                finding.severity == Severity::Proof
+                    && finding.file.as_deref() == Some(rest)
+                    && finding.within == Some(line)
+            })
+            .map(|finding| finding.rule)
+    };
+    // A name that isn't in scope is a dependency's, if the crate has one by that name
+    // that no rule builds.
+    let outside = || {
+        let (home, _) = home()?;
+        let rest = diagnostic.message.strip_prefix("nothing named `")?;
+        let name = rest.split('`').next()?;
+        home.outside.iter().any(|one| one == name).then_some("R004")
+    };
+    on_the_line()
+        .or_else(in_the_function)
+        .or_else(outside)
+        .or_else(|| {
+            SAID.iter()
+                .find(|(words, _)| words.iter().all(|word| diagnostic.message.contains(word)))
+                .map(|(_, rule)| *rule)
+        })
 }
 
 // ---- Running Bazel ----------------------------------------------------------

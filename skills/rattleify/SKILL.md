@@ -45,6 +45,8 @@ Each finding has `rule`, `severity`, `message`, and where it applies `file`, `li
 
 The other severities are `behavior` (builds, but runs differently than under rustc), `proof` (needs proof work before it can be called safe), `setup` (a setting for the Bazel rule), `review` (a person has to look) and `info`. They don't stop a build. Report them, and change code for them only if the user asks.
 
+A `review` finding can still be where a build stops. rattleify knows no types, so R607 (`as_deref`), R608 (a `?Sized` parameter) and R609 (a path to a trait's method) list every place that Rattle could refuse, and only some of them are refused. Don't change those ahead of a build. When `rattleify build` names one of these rules under an error, that place is one to change.
+
 Each crate also has its `dependencies`, each with a note on how Rattle can get it. A crate with a dependency is `needs-work` at best, even with no findings, because every dependency has to be brought in by hand.
 
 The JSON always lists every place. The text form (without `--json`) shows five per rule unless you add `--all`. A package named `my-crate` is reported as `my_crate`.
@@ -110,7 +112,7 @@ Bazel's own output goes to standard error, and can be long. The JSON on standard
 - **Each of `tests`** has `state`, the counts `passed` and `failed`, and `failures`: each failed `#[test]` with its `name`, `reason` and `output`.
 - **`not-built`** means that the crate waited for another one that failed. Fix the ones that say `failed` first.
 
-Work from the first pass on: fix what stops `compile`, then the proofs, then the tests. A failed proof of a `.rs` file is usually about `unsafe` code (R401) or foreign code (R402): change the code so that it needs neither, or tell the user that the crate needs proofs by hand, which is their decision. Don't make a proof pass by setting `proved = False` or by running `init --unproved` unless the user asks, and say so if you do.
+Work from the first pass on: fix what stops `compile`, then the proofs, then the tests. Expect rounds: Rattle checks a crate a stage at a time, so a build shows only the errors of the first stage that fails, and the fix uncovers the next batch. A crate of 29,000 lines took 13 rounds. Build again after each one, and don't report a crate as building before a pass comes back clean. A failed proof of a `.rs` file is usually about `unsafe` code (R401) or foreign code (R402): change the code so that it needs neither, or tell the user that the crate needs proofs by hand, which is their decision. Don't make a proof pass by setting `proved = False` or by running `init --unproved` unless the user asks, and say so if you do.
 
 ## Code that isn't Rust
 

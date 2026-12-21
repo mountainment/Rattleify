@@ -32,6 +32,8 @@ With proofs
             is_empty : { result : Bool; ensures : { value : ⟦result ≡ eqb (length self.now) 0⟧ where self = args.items, result = is_empty.result; }; }
             if-is_empty : { is : is_empty.result ≡ false; }
       ... and 12 more lines
+      This is R401, Unsafe code. Where you can, use indices, `split_at_mut`, `Simd` or the
+      library's collections. Otherwise see `rattle/docs/BY_HAND.md`.
   proved     //wrong:wrong
 
 The build failed, so no test ran.

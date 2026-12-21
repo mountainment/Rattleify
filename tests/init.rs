@@ -945,3 +945,43 @@ fn the_replay_of_a_port_passes_against_the_stand_in() {
     assert!(shown.contains("test result: ok."), "{shown}");
     assert!(shown.contains("rattle_replay::summary_1 ... ok"), "{shown}");
 }
+
+#[test]
+fn a_test_only_dependency_is_left_out_where_no_rule_runs_tests() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("test-only-dependency");
+    let _ = fs::remove_dir_all(&folder);
+    let set_up = |name: &str, source: &str| {
+        let member = folder.join(name);
+        fs::create_dir_all(member.join("src")).unwrap();
+        fs::write(
+            member.join("Cargo.toml"),
+            format!(
+                "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dev-dependencies]\nitoa = \"1\"\n"
+            ),
+        )
+        .unwrap();
+        fs::write(member.join("src/lib.rs"), source).unwrap();
+        init_in(&member, &["--dry-run"])
+    };
+
+    // Its tests would be in `tests/`, which gets no rule, so nothing here uses the crate.
+    let untested = set_up("untested", "pub fn one() -> u32 {\n    1\n}\n");
+    assert!(!notes(&untested).contains("itoa"), "{}", notes(&untested));
+    let build = content(&untested, "BUILD.bazel");
+    assert!(!build.contains("itoa"), "{build}");
+
+    let tested = set_up(
+        "tested",
+        "pub fn one() -> u32 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one_is_one() {\n        assert_eq!(super::one(), 1);\n    }\n}\n",
+    );
+    assert!(
+        notes(&tested).contains("1 dependency has no label yet: itoa"),
+        "{}",
+        notes(&tested)
+    );
+    let build = content(&tested, "BUILD.bazel");
+    assert!(
+        build.contains("# TODO: `itoa` has no label yet\n"),
+        "{build}"
+    );
+}

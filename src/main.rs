@@ -333,9 +333,17 @@ fn known(path: &Path, module_root: &Path) -> Vec<build::Known> {
         .filter_map(|one| {
             let dir = std::fs::canonicalize(&one.path).ok()?;
             let below = dir.strip_prefix(&root).ok()?;
+            // A crate in a folder of the module has a rule, or can get one from `init`.
+            let outside = one
+                .dependencies
+                .iter()
+                .filter(|dependency| dependency.class != model::DependencyClass::Local)
+                .map(|dependency| dependency.key.replace('-', "_"))
+                .collect();
             Some(build::Known {
                 dir: below.to_string_lossy().replace('\\', "/"),
                 findings: one.findings,
+                outside,
             })
         })
         .collect()

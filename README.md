@@ -24,9 +24,9 @@ The files that `init` writes follow Rattle's documentation and its own example o
 - runs the sample port of C as a whole, joined under a C program
 - builds the logic of 34 of the 49 example ports in Rust Anything's own repository, with proofs, and runs their replays ([what came of it](#what-rattle-made-of-real-ports))
 
-`build` was run with a Rattle built from Anthropic's source, on small modules only: five crates of a few lines each, taken out one by one (one that Rattle refuses, one whose proof fails, one with a failing test), a single crate, and the sample port of C. The tests play [recordings of the five-crate runs](tests/build/README.md) back, and check `build` against every error that Rattle gave in the [rule check](tests/rules/README.md).
+`build` was run with a Rattle built from Anthropic's source, on small modules and on one large one: five crates of a few lines each, taken out one by one (one that Rattle refuses, one whose proof fails, one with a failing test), a single crate, the sample port of C, and the four crates below. The tests play [recordings of the five-crate runs](tests/build/README.md) back, and check `build` against every error that Rattle gave in the [rule check](tests/rules/README.md).
 
-**No large crate has been built**: the largest logic has about 1,600 lines. None of this makes a port correct beyond the cases in its recording. For any other crate the first build is the check.
+**One large crate has been built**: `clap_builder` 4.6 with the three crates that it depends on, 32,750 lines in all. After changes to 20 of their 66 files, Rattle proved all four memory safe and ran their 178 unit tests. [What it took](#what-rattle-made-of-a-large-crate) is below. That is one family of crates with one set of features, and the result is no longer a drop-in `clap_builder`. None of this makes a port correct beyond the cases in its recording. For any other crate the first build is the check.
 
 Rattle itself is a research preview that Anthropic doesn't maintain. Don't use it, or a port made with this tool, in production.
 
@@ -148,17 +148,17 @@ For code that isn't Rust, the skill sends the agent to [Rust Anything's own skil
 | Rules | About |
 |---|---|
 | R001 to R014 | The package: procedural macro crates, build scripts, dependencies, edition, features, targets |
-| R101 to R117 | Language features that Rattle lacks or refuses |
-| R201 to R205 | Parts of `std` that Rattle's library lacks, or has with a difference |
+| R101 to R124 | Language features that Rattle lacks or refuses, among them what it does with `str`, slices and other types that have no size |
+| R201 to R207 | Parts of `std` that Rattle's library lacks, or has with a difference |
 | R301 to R304 | Code that builds but runs differently |
-| R401 to R404 | Code that needs proof work, or can't get a verdict |
+| R401 to R406 | Code that needs proof work, or can't get a verdict |
 | R501 to R503 | Settings for the crate's Bazel rule |
-| R601 to R606 | `#![feature]`, things to review by hand, and notes |
+| R601 to R609 | `#![feature]`, things to review by hand, and notes |
 | R701 to R703 | Ports made with Rust Anything: what keeps the logic from being built alone, and the crates that rattleify stands in for |
 
 Every rule states one fact from Rattle's own documentation and links to it. The rules were read from [anthropics/rattle at commit `3237c14`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) (17 December 2026). Rattle will change, and this list has to follow it.
 
-42 of the 55 rules are also checked against the compiler itself. [`tests/rules`](tests/rules/README.md) has a crate of a few lines for each, builds it with Rattle, and compares what Rattle does with what the rule says: [the results](tests/rules/RESULTS.md). The other 13 need more than one small crate, so they rest on the documentation alone.
+56 of the 69 rules are also checked against the compiler itself. [`tests/rules`](tests/rules/README.md) has a crate of a few lines for each, builds it with Rattle, and compares what Rattle does with what the rule says: [the results](tests/rules/RESULTS.md). The other 13 need more than one small crate, so they rest on the documentation alone.
 
 The scan follows `mod` declarations from each target's root, as rustc does. It leaves out whatever a `cfg` erases on Rattle's only target, x86-64 Linux, so code for Windows, macOS or a `target_feature` isn't reported.
 
@@ -314,7 +314,7 @@ give a wrong answer.
 
 A test target that fails lists each `#[test]` that failed, with what it printed, such as the message of its panic.
 
-**Under an error, "This is R401" names the scan's rule that the error falls under**, with the rule's fix. `build` looks first for a finding of the scan on the same file and line. Failing that, it goes by Rattle's wording, for the rules whose messages are known. An error with no rule beside it is one that the scan has no rule for: Rattle's own text is all there is.
+**Under an error, "This is R401" names the scan's rule that the error falls under**, with the rule's fix. `build` looks first for a finding of the scan on the same file and line. For a proof that failed, it then looks for an `unsafe` that the scan found inside the same function, since Rattle reports the function. A name that Rattle doesn't know falls under R004 if one of the crate's dependencies goes by it. Failing those, it goes by Rattle's wording, for the rules whose messages are known. An error with no rule beside it is one that the scan has no rule for: Rattle's own text is all there is.
 
 Bazel's own output goes to standard error while it runs, and the report to standard output at the end.
 
@@ -327,6 +327,48 @@ Bazel's own output goes to standard error while it runs, and the report to stand
 - **`--no-proofs` proves nothing**, and neither does a crate whose rule says `proved = False`. The report says `compiles` or `built` for those, never `proved`.
 - **Proved isn't correct.** The proof of a `.rs` file says that it is memory safe. It may still panic, run forever or give a wrong answer.
 - **A fix is yours to make.** `build` reports, and changes no file.
+
+### What Rattle made of a large crate
+
+`clap_builder` 4.6.10 is the library under `clap`'s command-line parsing: 57 files with 28,985 lines. It was built with the three crates that it needs without its default features, `strsim` 0.11.1, `anstyle` 1.0.15 and `clap_lex` 1.1.2, and with the features `std`, `help`, `usage`, `error-context` and `suggestions`. Rattle was built from Anthropic's source at commit `3237c14`, on a 16-core machine. None of the four crates' code is in this repository.
+
+| Crate | Lines | Changed for Rattle | Rattle's result | Unit tests |
+|---|---|---|---|---|
+| `strsim` | 1,307 | nothing | proved | 88 pass |
+| `anstyle` | 1,648 | 1 file of 6: 3 lines in place of 5 | proved | 8 pass |
+| `clap_lex` | 810 | 1 file of 2: 24 lines in place of 22 | proved | none in `src/` |
+| `clap_builder` | 28,985 | 18 files of 57: 104 lines in place of 248 | proved | 82 pass |
+
+On the finished module, `rattleify build` takes 2 seconds without proofs and 66 seconds with them, and exits with 0.
+
+What had to change:
+
+- **Impls that Rattle has no place for came out**: 14 in `clap_builder`, such as `impl PartialEq<str> for Str`, a `Deref` to an `OsStr`, and `AsRef<Path>`. Code that went through them now compares with a `&str`, or calls a method.
+- **`clap_lex`'s extension trait for `OsStr` became one for `&OsStr`**, and its five `from_encoded_bytes_unchecked` became `OsStr::from_bytes`, which needs no `unsafe` on Linux.
+- **One `unsafe` block in `anstyle`** became a checked conversion.
+- **Look-ups by a `?Sized` key** take a sized one, and six written `Flatten` types got the second argument that Rattle's has.
+- **`Arc::downcast` became `downcast_ref` and a clone.** Rattle's library has no proof of the first, so a program that reaches it gets no verdict.
+- **Five tests came out or changed**, since they use crates that weren't brought in.
+
+What that does and doesn't show:
+
+- **It took 13 rounds of building and fixing.** Rattle reports errors a stage at a time, so each round showed the next batch.
+- **The result isn't `clap_builder` any more.** The impls that came out are part of its public interface, so `clap` wasn't built on top of it, and a crate that uses them wouldn't build either.
+- **Three of the four still build with rustc as changed**, and pass the same tests. `clap_builder` doesn't, because Rust's `Flatten` takes one argument. With those six places put back, rustc builds it and the same 82 tests pass.
+- **The proofs are of memory safety.** No contract about what a function computes was written or proved.
+- **Only the unit tests in `src/` ran.** The crates' `tests/` folders get no rules, and no program that parses a command line with the result was built.
+- **One set of features was built.** `color`, which is on by default, needs `anstream` and five more crates, and wasn't tried.
+
+**What the scan learned from it.** Version 0.4's scan found no blocker in any of the four crates. Fourteen rules came out of the run (R118 to R124, R206, R207, R405, R406, R607 to R609), each checked against Rattle with a crate of its own. With them the scan of the original `clap_lex` finds 2 kinds of blocker in 7 places, and that of `clap_builder` 8 kinds in 21 places. Of the 119 places that changed in the four crates:
+
+| Places | The scan, as it is now |
+|---|---|
+| 56 | has a finding there |
+| 45 | has a finding at their cause: they are part of an impl or a function that it reports, or they use one |
+| 5 | none: tests that use a crate which wasn't brought in. `init` lists those crates |
+| 13 | none: a borrow that Rattle keeps shorter than rustc does (2), a call that two traits could answer (1), and bounds such as `T: Any` or `T: 'static` that Rattle wants written out (10) |
+
+Three of the new rules are for review, since rattleify knows no types. `as_deref` was refused in 13 of the 27 places that R607 lists.
 
 ## Ports made with Rust Anything
 
@@ -468,13 +510,14 @@ It reads syntax. It knows no types and runs no compiler, so **passing a scan doe
 
 - **Rattle's finer limits.** The Rust dialect's README lists about a hundred cases that depend on types, such as some moves out of a `Box` and some trait lookups. None of them is checked.
 - **Method lookup.** Rattle can pick another method than rustc does, with no warning. Only a build shows that.
+- **What only a type checker sees.** In [the large crate](#what-rattle-made-of-a-large-crate) these were a borrow that Rattle keeps shorter than rustc does, a call that two traits could answer, and bounds such as `T: Any` or `T: 'static` that Rattle wants written out. The rules about `as_deref`, `?Sized` parameters and paths to a trait's method are for review for the same reason: they list every place that could be refused, and some of those build.
 - **Dependencies, without `--deps`.** A dependency is then sorted by a built-in list of well-known crates. A crate that isn't on the list counts as plain, even if it uses a procedural macro or calls C. `--deps` scans its source instead.
 - **Which features a dependency gets.** Each dependency is scanned as any crate is, with its features left open. So what stands under a feature of a dependency doesn't count as a blocker, even if your crate turns that feature on.
 - **What a build script does when it runs.** Only its text and its build dependencies are read. A script that prints its lines for Cargo through a helper of its own can't be judged, and counts as a blocker.
 - **Function-like procedural macros.** `sqlx::query!(..)` looks like any `macro_rules!` call. Only derives and attributes are recognized.
 - **Code that a macro writes.** Arguments that parse as expressions are checked. Anything else in a macro is checked token by token, which finds less.
 - **The standard library.** Only the gaps that Rattle's docs name are checked. Its library lacks other, rarer methods too.
-- **Names.** Some rules match a name, such as `.wait_timeout(..)`. A method of your own with that name is reported too.
+- **Names.** Some rules match a name, such as `.wait_timeout(..)`. A method of your own with that name is reported too. `OsStr`, `Path`, `CStr` and `Flatten` count as the library's only if the file imports them from it, or the path says so.
 - **Which target uses what.** A package's settings go to each of its rules, so a library can get a `crate_env` entry that only its binary reads.
 - **How a port's logic reaches its bindings, beyond paths.** The split follows paths that start with `crate::` or `super::`. A macro that `src/lib.rs` defines above `mod port;` is in reach of the logic without one, and isn't seen.
 - **Types in a replay.** A recorded value is written for the type that the port's function declares, by that type's name. A type alias of the port's own isn't followed, so its cases are left out.
