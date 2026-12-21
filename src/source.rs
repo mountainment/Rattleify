@@ -285,6 +285,8 @@ fn scan_from(crate_dir: &Path, starts: &[Start], roots: usize) -> Scan {
             declared: &declared,
             functions: Vec::new(),
             params: Vec::new(),
+            frames: Vec::new(),
+            foreign: foreign_names(&loaded.file),
         };
         checker.visit_file(&loaded.file);
         scan.tests[loaded.root] += checker.tests;
@@ -570,6 +572,40 @@ struct Checker<'a> {
     functions: Vec<usize>,
     /// The type parameters in scope, outermost first.
     params: Vec<Vec<Param>>,
+    /// What each item around the code declares, outermost first.
+    frames: Vec<Frame>,
+    /// The traits that this file imports from another crate under a name that a trait of
+    /// the library has, such as `Write`.
+    foreign: HashSet<String>,
+}
+
+/// What an item around the code being checked declares: a function, an impl or a trait.
+#[derive(Default)]
+struct Frame {
+    /// Its type and const parameters.
+    names: Vec<String>,
+    /// What `Self` is inside it, if it says.
+    owner: Option<Owner>,
+    /// One of its bounds could suggest a type where a number's default decides it.
+    contest: bool,
+}
+
+/// The item that `Self` belongs to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Owner {
+    /// `Self` is a parameter.
+    Trait,
+    /// `open` says that the impl's type names one of its parameters.
+    Impl { open: bool },
+}
+
+/// How `Self` counts in a search for a parameter's name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SelfCounts {
+    No,
+    Always,
+    /// Not as the start of a path, as in `Self::LIMIT`, which may be a plain constant.
+    UnlessPath,
 }
 
 impl Checker<'_> {
@@ -841,6 +877,35 @@ impl Checker<'_> {
                 }
             }
         }
+        // The other traits whose provided methods the library has as `final`. A longer
+        // path says whose trait it is. A bare name is the library's unless the crate has
+        // a trait by it, or the file imports one from another crate.
+        let from_library = if path.segments.len() > 1 {
+            path.segments
+                .iter()
+                .rev()
+                .skip(1)
+                .any(|segment| LIBRARY_MODULES.contains(&segment.ident.to_string().as_str()))
+        } else {
+            !self.declared.traits.contains_key(&name) && !self.foreign.contains(&name)
+        };
+        let finals = FINAL_METHODS
+            .iter()
+            .find(|(of, _)| *of == name)
+            .filter(|_| from_library);
+        if let Some((_, finals)) = finals {
+            for item in &node.items {
+                let ImplItem::Fn(method) = item else { continue };
+                let method_name = method.sig.ident.to_string();
+                if finals.contains(&method_name.as_str()) && !cfg::gate(&method.attrs).erased {
+                    self.report(
+                        "R115",
+                        format!("`fn {method_name}` in an `impl {name}`"),
+                        method.sig.ident.span(),
+                    );
+                }
+            }
+        }
         let header = format!("impl {} for {}", shown(path), shown(&node.self_ty));
         let own = self.sizeless(&node.self_ty);
         // `str` and a slice have rules of their own, below.
@@ -855,23 +920,33 @@ impl Checker<'_> {
                 self.report("R119", format!("`{header}`"), argument.span());
             }
         }
-        if name == "Deref" {
-            for item in &node.items {
-                if let ImplItem::Type(target) = item
-                    && target.ident == "Target"
-                    && self.sizeless(&target.ty).is_some_and(Sizeless::is_library)
-                {
-                    self.report(
-                        "R122",
-                        format!(
-                            "`type Target = {}` for `{}`",
-                            shown(&target.ty),
-                            shown(&node.self_ty)
-                        ),
-                        target.ty.span(),
-                    );
-                }
+        // An associated type that has no size. `Deref` alone may give `str` or a slice.
+        for item in &node.items {
+            let ImplItem::Type(given) = item else {
+                continue;
+            };
+            let Some(kind) = self.sizeless(&given.ty) else {
+                continue;
+            };
+            if cfg::gate(&given.attrs).erased {
+                continue;
             }
+            let target = name == "Deref" && given.ident == "Target";
+            let rule = match kind {
+                Sizeless::Str | Sizeless::Slice if target => continue,
+                _ if target && kind.is_library() => "R122",
+                _ => "R126",
+            };
+            self.report(
+                rule,
+                format!(
+                    "`type {} = {}` for `{}`",
+                    given.ident,
+                    shown(&given.ty),
+                    shown(&node.self_ty)
+                ),
+                given.ty.span(),
+            );
         }
         if matches!(own, Some(Sizeless::Str | Sizeless::Slice)) {
             // Rattle takes one only of a trait that this crate declares, with no associated type.
@@ -1040,7 +1115,20 @@ impl Checker<'_> {
             Item::Impl(node) => self.implementation(node),
             Item::Trait(node) => self.attribute_macros(&flatten(&node.attrs)),
             Item::Mod(node) => self.attribute_macros(&flatten(&node.attrs)),
-            Item::Type(node) => self.attribute_macros(&flatten(&node.attrs)),
+            Item::Type(node) => {
+                self.attribute_macros(&flatten(&node.attrs));
+                // A `type` item can stand for a `dyn`, but not for `str` or a slice.
+                if matches!(
+                    self.sizeless(&node.ty),
+                    Some(Sizeless::Str | Sizeless::Slice)
+                ) {
+                    self.report(
+                        "R126",
+                        format!("`type {} = {}`", node.ident, shown(&node.ty)),
+                        node.ty.span(),
+                    );
+                }
+            }
             Item::Macro(node) => {
                 if let Some(name) = &node.ident
                     && has_ident(node.mac.tokens.clone(), "expr_2021")
@@ -1182,10 +1270,26 @@ impl Checker<'_> {
         &mut self,
         generics: Option<&syn::Generics>,
         function: Option<&syn::Signature>,
+        owner: Option<&Item>,
         check: impl FnOnce(&mut Self),
     ) {
         if let Some(generics) = generics {
             self.params.push(params_of(generics));
+            let mut frame = self.frame(generics);
+            match owner {
+                Some(Item::Impl(node)) => {
+                    let open =
+                        mentions(node.self_ty.to_token_stream(), &frame.names, SelfCounts::No);
+                    frame.owner = Some(Owner::Impl { open });
+                }
+                Some(Item::Trait(node)) => {
+                    frame.owner = Some(Owner::Trait);
+                    // In a trait, `Self: Trait` is a bound in scope too.
+                    frame.contest |= self.declared.contests(&node.ident.to_string());
+                }
+                _ => {}
+            }
+            self.frames.push(frame);
         }
         if let Some(signature) = function {
             self.functions.push(signature.fn_token.span().start().line);
@@ -1196,6 +1300,141 @@ impl Checker<'_> {
         }
         if generics.is_some() {
             self.params.pop();
+            self.frames.pop();
+        }
+    }
+
+    /// What an item's generics declare.
+    fn frame(&self, generics: &syn::Generics) -> Frame {
+        let mut names = Vec::new();
+        for param in &generics.params {
+            match param {
+                syn::GenericParam::Type(param) => names.push(param.ident.to_string()),
+                syn::GenericParam::Const(param) => names.push(param.ident.to_string()),
+                syn::GenericParam::Lifetime(_) => {}
+            }
+        }
+        let own = generics.type_params().flat_map(|param| &param.bounds);
+        let written = generics
+            .where_clause
+            .iter()
+            .flat_map(|clause| &clause.predicates)
+            .filter_map(|predicate| match predicate {
+                syn::WherePredicate::Type(predicate) => Some(&predicate.bounds),
+                _ => None,
+            })
+            .flatten();
+        let contest = own.chain(written).any(|bound| match bound {
+            syn::TypeParamBound::Trait(bound) => self.suggests(bound),
+            _ => false,
+        });
+        Frame {
+            names,
+            owner: None,
+            contest,
+        }
+    }
+
+    /// Whether a bound in scope lets Rattle take a type from it where Rust would take a
+    /// number's default. Its compiler does for a trait of the crate whose supertraits, or
+    /// whose associated types' bounds, reach a trait with a type parameter and a blanket
+    /// impl, and for `From` of a number that isn't a default.
+    fn suggests(&self, bound: &syn::TraitBound) -> bool {
+        let Some(last) = bound.path.segments.last() else {
+            return false;
+        };
+        let name = last.ident.to_string();
+        if self.declared.traits.contains_key(&name) {
+            return self.declared.contests(&name);
+        }
+        let syn::PathArguments::AngleBracketed(arguments) = &last.arguments else {
+            return false;
+        };
+        name == "From"
+            && arguments.args.iter().any(|argument| {
+                matches!(argument, syn::GenericArgument::Type(syn::Type::Path(of))
+                    if of.path.get_ident().is_some_and(|of| NOT_DEFAULTS.contains(&of.to_string().as_str())))
+            })
+    }
+
+    /// Whether `Self` here is a type that depends on a parameter.
+    fn open_self(&self) -> bool {
+        self.frames
+            .iter()
+            .rev()
+            .find_map(|frame| frame.owner)
+            .is_some_and(|owner| owner != Owner::Impl { open: false })
+    }
+
+    /// Whether a name is a type parameter in scope.
+    fn is_param(&self, name: &str) -> bool {
+        self.params
+            .iter()
+            .flatten()
+            .any(|param| param.declared && param.name == name)
+    }
+
+    /// Reports a constant that depends on a parameter of the impl or the trait around it.
+    /// A value that only forwards a parameter's constant, or a const parameter, is taken.
+    fn dependent_const(&mut self, name: &Ident, ty: &syn::Type, value: Option<&Expr>) {
+        let (Some(frame), Some(value)) = (self.frames.last(), value) else {
+            return;
+        };
+        let names = &frame.names;
+        let (depends, place) = match frame.owner {
+            // A trait's default: `Self` is a parameter, at the start of a path too.
+            Some(Owner::Trait) => {
+                let depends = mentions(value.to_token_stream(), names, SelfCounts::Always)
+                    || mentions(ty.to_token_stream(), names, SelfCounts::Always);
+                (depends, "with a default in a trait")
+            }
+            Some(Owner::Impl { open }) if !names.is_empty() => {
+                let forwards = match peeled(value) {
+                    Expr::Path(path) if path.qself.is_none() => {
+                        let segments = &path.path.segments;
+                        segments.len() <= 2 && names.contains(&segments[0].ident.to_string())
+                    }
+                    _ => false,
+                };
+                let (in_type, in_value) = match open {
+                    true => (SelfCounts::Always, SelfCounts::UnlessPath),
+                    false => (SelfCounts::No, SelfCounts::No),
+                };
+                let depends = !forwards
+                    && (mentions(ty.to_token_stream(), names, in_type)
+                        || mentions(value.to_token_stream(), names, in_value));
+                (depends, "in a generic impl")
+            }
+            _ => return,
+        };
+        if depends {
+            self.report("R125", format!("`const {name}` {place}"), name.span());
+        }
+    }
+
+    /// Reports a number with no suffix that a call hands to a generic function of a type
+    /// parameter, where a bound in scope could also have given its type. `through` is the
+    /// call without its arguments, for the message.
+    fn open_numbers(
+        &mut self,
+        through: String,
+        name: &Ident,
+        arguments: &Punctuated<Expr, Token![,]>,
+    ) {
+        if !self.frames.iter().any(|frame| frame.contest) {
+            return;
+        }
+        let Some(positions) = self.declared.open_arguments.get(&name.to_string()) else {
+            return;
+        };
+        for (position, argument) in arguments.iter().enumerate() {
+            if positions.contains(&position) && is_open_number(argument) {
+                self.report(
+                    "R127",
+                    format!("`{}` given to `{through}`", shown(argument)),
+                    argument.span(),
+                );
+            }
         }
     }
 
@@ -1248,7 +1487,11 @@ impl Checker<'_> {
                         self.report("R101", "`static mut` in a macro", ident.span());
                     }
                     if ident == "unsafe" {
-                        self.report("R401", "`unsafe` in a macro", ident.span());
+                        let only_cast = matches!(trees.peek(), Some(TokenTree::Group(block))
+                            if only_casts_float_tokens(block.stream()));
+                        if !only_cast {
+                            self.report("R401", "`unsafe` in a macro", ident.span());
+                        }
                     }
                     previous = Some(ident);
                 }
@@ -1357,6 +1600,145 @@ fn shown(code: &impl ToTokens) -> String {
         .replace(" )", ")")
 }
 
+/// Whether an `unsafe` block is only a call of `to_int_unchecked` on a name. Rattle
+/// proves that one as it is.
+fn only_casts_float(block: &syn::Block) -> bool {
+    let [syn::Stmt::Expr(Expr::MethodCall(call), None)] = block.stmts.as_slice() else {
+        return false;
+    };
+    call.method == "to_int_unchecked"
+        && call.args.is_empty()
+        && matches!(peeled(&call.receiver), Expr::Path(_) | Expr::Field(_))
+}
+
+/// The same for a block that is only tokens, as in a macro's rules: a name, the method
+/// and its type, and no other call.
+fn only_casts_float_tokens(tokens: TokenStream) -> bool {
+    let mut names = 0;
+    let mut calls = 0;
+    let mut casts = false;
+    for tree in tokens {
+        match tree {
+            TokenTree::Ident(ident) if ident == "to_int_unchecked" => casts = true,
+            TokenTree::Ident(_) => names += 1,
+            TokenTree::Group(group) => {
+                calls += 1;
+                if !group.stream().is_empty() {
+                    return false;
+                }
+            }
+            TokenTree::Punct(punct) if "$.:<>".contains(punct.as_char()) => {}
+            _ => return false,
+        }
+    }
+    // The receiver and the type to cast to.
+    casts && calls == 1 && names == 2
+}
+
+/// Whether tokens name one of these parameters, or `Self` where that counts.
+fn mentions(tokens: TokenStream, names: &[String], own: SelfCounts) -> bool {
+    let mut trees = tokens.into_iter().peekable();
+    while let Some(tree) = trees.next() {
+        let found = match tree {
+            TokenTree::Ident(ident) if ident == "Self" => {
+                let starts_path =
+                    matches!(trees.peek(), Some(TokenTree::Punct(next)) if next.as_char() == ':');
+                match own {
+                    SelfCounts::Always => true,
+                    SelfCounts::UnlessPath => !starts_path,
+                    SelfCounts::No => false,
+                }
+            }
+            TokenTree::Ident(ident) => names.contains(&ident.to_string()),
+            TokenTree::Group(group) => mentions(group.stream(), names, own),
+            _ => false,
+        };
+        if found {
+            return true;
+        }
+    }
+    false
+}
+
+/// An expression without the parentheses around it.
+fn peeled(expr: &Expr) -> &Expr {
+    match expr {
+        Expr::Paren(inner) => peeled(&inner.expr),
+        Expr::Group(inner) => peeled(&inner.expr),
+        _ => expr,
+    }
+}
+
+/// Whether an expression is a number with no suffix, which takes its type from where it
+/// is used, or else Rust's default.
+fn is_open_number(expr: &Expr) -> bool {
+    match peeled(expr) {
+        Expr::Lit(literal) => match &literal.lit {
+            Lit::Int(number) => number.suffix().is_empty(),
+            Lit::Float(number) => number.suffix().is_empty(),
+            _ => false,
+        },
+        Expr::Unary(unary) if matches!(unary.op, syn::UnOp::Neg(_)) => is_open_number(&unary.expr),
+        _ => false,
+    }
+}
+
+/// The number types that a literal never gets by default.
+const NOT_DEFAULTS: &[&str] = &[
+    "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i64", "i128", "isize", "f32",
+];
+
+/// The provided methods that Rattle's library has as `final`, by trait. An impl can't
+/// write its own. `Iterator` and `DoubleEndedIterator` have nearly all of theirs so, and
+/// are told by what they may write instead.
+const FINAL_METHODS: &[(&str, &[&str])] = &[
+    ("Clone", &["clone_from"]),
+    ("PartialEq", &["ne"]),
+    ("PartialOrd", &["lt", "le", "gt", "ge"]),
+    ("Ord", &["min", "max", "clamp"]),
+    ("Write", &["write_fmt", "by_ref"]),
+    ("Read", &["by_ref", "bytes", "chain", "take"]),
+    ("BufRead", &["split", "lines"]),
+    ("BuildHasher", &["hash_one"]),
+    ("RangeBounds", &["contains"]),
+    ("ToOwned", &["clone_into"]),
+];
+
+/// The traits of [`FINAL_METHODS`] that a file imports from another crate, as in
+/// `use embedded_io::Write`.
+fn foreign_names(file: &syn::File) -> HashSet<String> {
+    struct Imports(HashSet<String>);
+
+    impl<'ast> Visit<'ast> for Imports {
+        fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
+            let mut paths = Vec::new();
+            flatten_use(&node.tree, &mut Vec::new(), &mut paths);
+            for (segments, _) in paths {
+                let ours = ["std", "core", "alloc", "crate", "self", "super"];
+                let (Some(first), Some(last)) = (segments.first(), segments.last()) else {
+                    continue;
+                };
+                if segments.len() > 1
+                    && !ours.contains(&first.as_str())
+                    && FINAL_METHODS.iter().any(|(of, _)| of == last)
+                {
+                    self.0.insert(last.clone());
+                }
+            }
+        }
+    }
+
+    let mut imports = Imports(HashSet::new());
+    imports.visit_file(file);
+    imports.0
+}
+
+/// The library's modules that those traits are in. A path through one names the
+/// library's trait even if the crate has a trait of the same name.
+const LIBRARY_MODULES: &[&str] = &[
+    "std", "core", "alloc", "clone", "cmp", "fmt", "io", "iter", "hash", "ops", "borrow",
+];
+
 /// What the whole crate declares, for the rules that one file can't decide.
 #[derive(Default)]
 struct Declared {
@@ -1370,6 +1752,54 @@ struct Declared {
     unsized_types: HashSet<String>,
     /// The traits that the crate implements for `&str` or `&[T]`, each with one such impl.
     reference_impls: HashMap<String, String>,
+    /// For each trait of the crate, the traits that its supertraits and the bounds of its
+    /// associated types name.
+    parts: HashMap<String, Vec<String>>,
+    /// The crate's traits that have a type parameter.
+    with_params: HashSet<String>,
+    /// The traits with an impl for every type, as in `impl<T> Ops for T`.
+    blanket_impls: HashSet<String>,
+    /// The crate's traits that have a supertrait under a `for<..>`.
+    for_supertraits: HashSet<String>,
+    /// The crate's functions that take an argument of a type parameter of their own:
+    /// each name, with the positions of such arguments after `self`.
+    open_arguments: HashMap<String, HashSet<usize>>,
+}
+
+impl Declared {
+    /// Whether a bound of this trait reaches, through supertraits or the bounds of
+    /// associated types, a trait with a type parameter and a blanket impl. The trait
+    /// itself doesn't count: Rattle's compiler looks at what an assumed trait declares.
+    fn contests(&self, name: &str) -> bool {
+        let mut seen = vec![name];
+        let mut position = 0;
+        while let Some(current) = seen.get(position).copied() {
+            for part in self.parts.get(current).into_iter().flatten() {
+                if self.with_params.contains(part) && self.blanket_impls.contains(part) {
+                    return true;
+                }
+                if !seen.contains(&part.as_str()) {
+                    seen.push(part);
+                }
+            }
+            position += 1;
+        }
+        false
+    }
+}
+
+/// The name of each trait among some bounds.
+fn bound_names<'a>(
+    bounds: impl IntoIterator<Item = &'a syn::TypeParamBound>,
+) -> impl Iterator<Item = String> {
+    bounds.into_iter().filter_map(|bound| match bound {
+        syn::TypeParamBound::Trait(bound) => bound
+            .path
+            .segments
+            .last()
+            .map(|last| last.ident.to_string()),
+        _ => None,
+    })
 }
 
 /// The library's methods that a rule finds by name in a method call.
@@ -1381,7 +1811,24 @@ impl<'ast> Visit<'ast> for Declared {
             .items
             .iter()
             .any(|item| matches!(item, TraitItem::Type(_)));
-        self.traits.insert(node.ident.to_string(), has_type);
+        let name = node.ident.to_string();
+        let mut parts: Vec<String> = bound_names(&node.supertraits).collect();
+        for item in &node.items {
+            if let TraitItem::Type(item) = item {
+                parts.extend(bound_names(&item.bounds));
+            }
+        }
+        self.parts.entry(name.clone()).or_default().extend(parts);
+        if node.generics.type_params().next().is_some() {
+            self.with_params.insert(name.clone());
+        }
+        let under_for = node.supertraits.iter().any(
+            |bound| matches!(bound, syn::TypeParamBound::Trait(bound) if bound.lifetimes.is_some()),
+        );
+        if under_for {
+            self.for_supertraits.insert(name.clone());
+        }
+        self.traits.insert(name, has_type);
         visit::visit_item_trait(self, node);
     }
 
@@ -1400,6 +1847,14 @@ impl<'ast> Visit<'ast> for Declared {
     }
 
     fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
+        if let Some((path, _)) = &node.trait_
+            && let Some(last) = path.segments.last()
+            && let syn::Type::Path(own) = &*node.self_ty
+            && let Some(own) = own.path.get_ident()
+            && node.generics.type_params().any(|param| param.ident == *own)
+        {
+            self.blanket_impls.insert(last.ident.to_string());
+        }
         if let Some((path, _)) = &node.trait_
             && let Some(last) = path.segments.last()
             && let syn::Type::Reference(reference) = &*node.self_ty
@@ -1439,7 +1894,31 @@ impl<'ast> Visit<'ast> for Declared {
     fn visit_signature(&mut self, node: &'ast syn::Signature) {
         let name = node.ident.to_string();
         if LIBRARY_METHODS.contains(&name.as_str()) {
-            self.methods.insert(name);
+            self.methods.insert(name.clone());
+        }
+        let arguments = node
+            .inputs
+            .iter()
+            .filter_map(|input| match input {
+                syn::FnArg::Typed(input) => Some(&*input.ty),
+                syn::FnArg::Receiver(_) => None,
+            })
+            .enumerate();
+        for (position, ty) in arguments {
+            let open = match ty {
+                syn::Type::ImplTrait(_) => true,
+                syn::Type::Path(of) => of
+                    .path
+                    .get_ident()
+                    .is_some_and(|of| node.generics.type_params().any(|param| param.ident == *of)),
+                _ => false,
+            };
+            if open {
+                self.open_arguments
+                    .entry(name.clone())
+                    .or_default()
+                    .insert(position);
+            }
         }
         visit::visit_signature(self, node);
     }
@@ -1764,6 +2243,9 @@ impl<'ast> Visit<'ast> for Calls {
         self.0 = true;
         visit::visit_expr_method_call(self, node);
     }
+
+    // An item inside the initializer, as in `const _: () = { impl .. };`, isn't run for it.
+    fn visit_item(&mut self, _: &'ast Item) {}
 }
 
 impl<'ast> Visit<'ast> for Checker<'_> {
@@ -1793,7 +2275,7 @@ impl<'ast> Visit<'ast> for Checker<'_> {
             Item::Trait(node) => (Some(&node.generics), None),
             _ => (None, None),
         };
-        self.inside(generics, function, |checker| {
+        self.inside(generics, function, Some(item), |checker| {
             visit::visit_item(checker, item)
         });
         self.leave();
@@ -1812,7 +2294,10 @@ impl<'ast> Visit<'ast> for Checker<'_> {
         }
         match item {
             ImplItem::Fn(node) => self.function(&node.attrs, &node.sig),
-            ImplItem::Const(node) => self.initializer("const", &node.ident, &node.expr),
+            ImplItem::Const(node) => {
+                self.initializer("const", &node.ident, &node.expr);
+                self.dependent_const(&node.ident, &node.ty, Some(&node.expr));
+            }
             _ => {}
         }
         let signature = match item {
@@ -1820,7 +2305,7 @@ impl<'ast> Visit<'ast> for Checker<'_> {
             _ => None,
         };
         let generics = signature.map(|signature| &signature.generics);
-        self.inside(generics, signature, |checker| {
+        self.inside(generics, signature, None, |checker| {
             visit::visit_impl_item(checker, item)
         });
         self.leave();
@@ -1837,12 +2322,16 @@ impl<'ast> Visit<'ast> for Checker<'_> {
         if !self.enter(attrs) {
             return;
         }
+        if let TraitItem::Const(node) = item {
+            let value = node.default.as_ref().map(|(_, value)| value);
+            self.dependent_const(&node.ident, &node.ty, value);
+        }
         let signature = match item {
             TraitItem::Fn(node) => Some(&node.sig),
             _ => None,
         };
         let generics = signature.map(|signature| &signature.generics);
-        self.inside(generics, signature, |checker| {
+        self.inside(generics, signature, None, |checker| {
             visit::visit_trait_item(checker, item)
         });
         self.leave();
@@ -1872,12 +2361,92 @@ impl<'ast> Visit<'ast> for Checker<'_> {
     }
 
     fn visit_expr_unsafe(&mut self, node: &'ast syn::ExprUnsafe) {
-        self.report("R401", "`unsafe` block", node.unsafe_token.span());
+        if !only_casts_float(&node.block) {
+            self.report("R401", "`unsafe` block", node.unsafe_token.span());
+        }
         visit::visit_expr_unsafe(self, node);
+    }
+
+    fn visit_expr_const(&mut self, node: &'ast syn::ExprConst) {
+        // Type parameters only: that is what Rattle's documentation and the cases show.
+        let names: Vec<String> = self
+            .params
+            .iter()
+            .flatten()
+            .filter(|param| param.declared)
+            .map(|param| param.name.clone())
+            .collect();
+        if mentions(node.block.to_token_stream(), &names, SelfCounts::No) {
+            self.report(
+                "R125",
+                "`const { .. }` that names a parameter",
+                node.const_token.span(),
+            );
+        }
+        visit::visit_expr_const(self, node);
+    }
+
+    fn visit_expr_call(&mut self, node: &'ast syn::ExprCall) {
+        // `F::cast(0.5)` and `<F as Cast>::cast(0.5)`, where `F` is a parameter or an
+        // open `Self`. The type of any other callee isn't known here.
+        if let Expr::Path(callee) = peeled(&node.func)
+            && let Some(last) = callee.path.segments.last()
+            && last.arguments.is_empty()
+        {
+            let first = match &callee.qself {
+                Some(qself) => match &*qself.ty {
+                    syn::Type::Path(of) => of.path.get_ident().cloned(),
+                    _ => None,
+                },
+                None if callee.path.segments.len() > 1 => {
+                    Some(callee.path.segments[0].ident.clone())
+                }
+                None => None,
+            };
+            let through_param = first.is_some_and(|first| match first.to_string().as_str() {
+                "Self" => self.open_self(),
+                name => self.is_param(name),
+            });
+            if through_param {
+                self.open_numbers(shown(&node.func), &last.ident, &node.args);
+            }
+        }
+        visit::visit_expr_call(self, node);
+    }
+
+    fn visit_predicate_type(&mut self, node: &'ast syn::PredicateType) {
+        if node.lifetimes.is_some() {
+            for bound in &node.bounds {
+                if let syn::TypeParamBound::Trait(bound) = bound
+                    && let Some(last) = bound.path.segments.last()
+                    && self
+                        .declared
+                        .for_supertraits
+                        .contains(&last.ident.to_string())
+                {
+                    self.report(
+                        "R407",
+                        format!(
+                            "`for<..> {}: {}`",
+                            shown(&node.bounded_ty),
+                            shown(&bound.path)
+                        ),
+                        bound.path.span(),
+                    );
+                }
+            }
+        }
+        visit::visit_predicate_type(self, node);
     }
 
     fn visit_expr_method_call(&mut self, node: &'ast syn::ExprMethodCall) {
         let name = node.method.to_string();
+        if node.turbofish.is_none()
+            && matches!(peeled(&node.receiver), Expr::Path(receiver) if receiver.path.is_ident("self"))
+            && self.open_self()
+        {
+            self.open_numbers(format!("self.{name}"), &node.method, &node.args);
+        }
         match name.as_str() {
             "wait_timeout" | "wait_timeout_while" | "wait_timeout_ms" => {
                 self.report(
@@ -1951,12 +2520,30 @@ impl<'ast> Visit<'ast> for Checker<'_> {
             .map(|segment| segment.ident.to_string())
             .unwrap_or_default();
         self.macro_call(&name, node.path.span(), &node.tokens);
+        if name == "macro_rules" {
+            return self.tokens(node.tokens.clone());
+        }
         // Most macros take expressions, so read them as code where that works.
         let parser = Punctuated::<Expr, Token![,]>::parse_terminated;
-        match node.parse_body_with(parser) {
-            Ok(arguments) if name != "macro_rules" => {
-                for argument in &arguments {
-                    self.visit_expr(argument);
+        if let Ok(arguments) = node.parse_body_with(parser) {
+            for argument in &arguments {
+                self.visit_expr(argument);
+            }
+            return;
+        }
+        // A macro of the crate's own may take whole items, as in `cfg_digit!(impl .. {})`.
+        // The library's that do, such as `thread_local!`, give them another meaning.
+        let items = |input: syn::parse::ParseStream| {
+            let mut items = Vec::new();
+            while !input.is_empty() {
+                items.push(input.parse::<Item>()?);
+            }
+            Ok(items)
+        };
+        match node.parse_body_with(items) {
+            Ok(items) if self.macros.contains(&name) => {
+                for item in &items {
+                    self.visit_item(item);
                 }
             }
             _ => self.tokens(node.tokens.clone()),
@@ -1974,7 +2561,14 @@ mod tests {
     /// Checks a piece of source as if it were a crate's `src/lib.rs`.
     fn check(source: &str) -> (Vec<Finding>, usize) {
         let file = syn::parse_file(source).expect("the test's source parses");
-        let macros = HashSet::new();
+        let macros: HashSet<String> = file
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Macro(item) => item.ident.as_ref().map(Ident::to_string),
+                _ => None,
+            })
+            .collect();
         let mut declared = Declared::default();
         declared.visit_file(&file);
         let mut checker = Checker {
@@ -1991,6 +2585,8 @@ mod tests {
             declared: &declared,
             functions: Vec::new(),
             params: Vec::new(),
+            frames: Vec::new(),
+            foreign: foreign_names(&file),
         };
         checker.visit_file(&file);
         (checker.findings, checker.erased)
@@ -2176,6 +2772,318 @@ mod tests {
     }
 
     #[test]
+    fn overrides_of_final_methods() {
+        let clone = "impl Clone for Big { fn clone(&self) -> Self { Big(self.0.clone()) }
+            fn clone_from(&mut self, other: &Self) { self.0.clone_from(&other.0); } }";
+        let (findings, _) = check(clone);
+        let found: Vec<_> = findings
+            .iter()
+            .map(|one| (one.rule, &*one.message))
+            .collect();
+        assert_eq!(found, [("R115", "`fn clone_from` in an `impl Clone`")]);
+        assert_eq!(
+            rules(
+                "impl PartialEq for Id { fn eq(&self, o: &Self) -> bool { true } fn ne(&self, o: &Self) -> bool { false } }"
+            ),
+            ["R115"]
+        );
+        assert_eq!(
+            rules(
+                "impl PartialOrd for Id { fn partial_cmp(&self, o: &Self) -> Option<Ordering> { None } fn lt(&self, o: &Self) -> bool { false } }"
+            ),
+            ["R115"]
+        );
+        assert_eq!(
+            rules(
+                "impl Ord for Id { fn cmp(&self, o: &Self) -> Ordering { EQ } fn max(self, o: Self) -> Self { self } fn clamp(self, a: Self, b: Self) -> Self { self } }"
+            ),
+            ["R115", "R115"]
+        );
+        assert_eq!(
+            rules(
+                "impl std::fmt::Write for Sink { fn write_str(&mut self, s: &str) -> Result { Ok(()) } fn write_fmt(&mut self, a: Arguments<'_>) -> Result { Ok(()) } }"
+            ),
+            ["R115"]
+        );
+        // What an impl may write: the required methods, and the provided ones that aren't final.
+        assert_eq!(
+            rules("impl PartialEq for Id { fn eq(&self, o: &Self) -> bool { true } }"),
+            [""; 0]
+        );
+        assert_eq!(
+            rules(
+                "impl io::Write for Sink { fn write(&mut self, b: &[u8]) -> io::Result<usize> { Ok(0) } fn flush(&mut self) -> io::Result<()> { Ok(()) } fn write_all(&mut self, b: &[u8]) -> io::Result<()> { Ok(()) } }"
+            ),
+            [""; 0]
+        );
+        assert_eq!(
+            rules("impl Big { fn clone_from(&mut self, other: &Self) {} }"),
+            [""; 0]
+        );
+        // A trait of the crate's own by the same name, unless the path is the library's.
+        let own = "trait Write { fn write_fmt(&mut self, text: &str); }";
+        assert_eq!(
+            rules(&format!(
+                "{own} impl Write for Sink {{ fn write_fmt(&mut self, text: &str) {{}} }}"
+            )),
+            [""; 0]
+        );
+        assert_eq!(
+            rules(&format!(
+                "{own} impl fmt::Write for Sink {{ fn write_fmt(&mut self, a: Arguments<'_>) -> Result {{ Ok(()) }} }}"
+            )),
+            ["R115"]
+        );
+        // Another crate's trait by such a name, by its path or by the file's import.
+        let other = "impl Write for Sink { fn write_fmt(&mut self, a: Arguments<'_>) -> Result { Ok(()) } }";
+        assert_eq!(rules(&format!("use embedded_io::Write; {other}")), [""; 0]);
+        assert_eq!(
+            rules(&other.replace("impl Write", "impl embedded_io::Write")),
+            [""; 0]
+        );
+        assert_eq!(rules(&format!("use std::fmt::Write; {other}")), ["R115"]);
+        assert_eq!(
+            rules(&format!("use core::fmt::{{self, Write}}; {other}")),
+            ["R115"]
+        );
+    }
+
+    #[test]
+    fn constants_that_depend_on_a_parameter() {
+        let refused = [
+            "impl<T: Zero> Zero for Wrap<T> { const ZERO: Self = Wrap(T::ZERO); }",
+            "impl<T: Width> Width for Wrap<T> { const N: usize = T::N + 1; }",
+            "impl<const N: usize> Buf<N> { pub const MASK: usize = N - 1; }",
+            "impl<T> Wrap<T> { pub const NONE: Option<T> = None; }",
+            "impl<T> Tagged<T> { pub const BASE: Self = Tagged { tag: 0, of: PhantomData }; }",
+            "trait Width { const N: usize; const DOUBLE: usize = Self::N * 2; }",
+            "trait Width { const N: usize; const SAME: usize = Self::N; }",
+            "fn slot<T>() -> MaybeUninit<T> { const { MaybeUninit::<T>::uninit() } }",
+        ];
+        for source in refused {
+            assert_eq!(rules(source), ["R125"], "{source}");
+        }
+        let taken = [
+            // A value that only forwards a parameter's constant, or a const parameter.
+            "impl<T: Width> Width for Wrap<T> { const N: usize = T::N; }",
+            "impl<const N: usize> Buf<N> { pub const LEN: usize = N; }",
+            "impl<T: Zero> Wrap<T> { pub const INNER: T = T::ZERO; }",
+            // Nothing of a parameter's.
+            "impl<T> Wrap<T> { pub const LIMIT: usize = 16; }",
+            "impl<T> Pair<T> { pub const TAG: u8 = 7; pub const NEXT: u8 = Self::TAG + 1; }",
+            "impl<'a> View<'a> { pub const LIMIT: usize = 4 * 2; }",
+            "impl<T: Width> Width for u8 { const N: usize = 1; }",
+            "impl Zero for u32 { const ZERO: Self = 0; }",
+            "trait Width { const N: usize = 8; }",
+            "trait Width { const N: usize; }",
+            "fn pick<T>(items: &[T]) -> Option<&T> { const AT: usize = 4; items.get(const { 2 + 2 }) }",
+        ];
+        for source in taken {
+            assert_eq!(rules(source), [""; 0], "{source}");
+        }
+        // A call in the value also needs the setting that runs constants.
+        assert_eq!(
+            rules("impl<T> Wrap<T> { pub const SIZE: usize = core::mem::size_of::<T>(); }"),
+            ["R503", "R125"]
+        );
+        let (findings, _) = check(refused[0]);
+        assert_eq!(findings[0].message, "`const ZERO` in a generic impl");
+        let (findings, _) = check(refused[5]);
+        assert_eq!(
+            findings[0].message,
+            "`const DOUBLE` with a default in a trait"
+        );
+    }
+
+    #[test]
+    fn associated_types_with_no_size() {
+        let (findings, _) = check("impl FromBytes for Big { type Bytes = [u8]; }");
+        let found: Vec<_> = findings
+            .iter()
+            .map(|one| (one.rule, &*one.message))
+            .collect();
+        assert_eq!(found, [("R126", "`type Bytes = [u8]` for `Big`")]);
+        assert_eq!(
+            rules("impl FromText for Name { type Text = str; }"),
+            ["R126"]
+        );
+        assert_eq!(
+            rules("impl Shown for Name { type As = dyn Debug; }"),
+            ["R126"]
+        );
+        assert_eq!(
+            rules(
+                "impl Index<usize> for Names { type Output = str; fn index(&self, at: usize) -> &str { &self.0[at] } }"
+            ),
+            ["R126"]
+        );
+        assert_eq!(
+            rules("impl Deref for Holds { type Target = dyn Debug; }"),
+            ["R126"]
+        );
+        assert_eq!(rules("pub type Bytes = [u8];"), ["R126"]);
+        assert_eq!(rules("pub type Text = str;"), ["R126"]);
+        // `Deref` may give `str` or a slice, and any trait a sized type.
+        assert_eq!(rules("impl Deref for Buf { type Target = [u8]; }"), [""; 0]);
+        assert_eq!(rules("impl Deref for Name { type Target = str; }"), [""; 0]);
+        assert_eq!(
+            rules("impl FromBytes for Word { type Bytes = [u8; 4]; }"),
+            [""; 0]
+        );
+        assert_eq!(
+            rules("impl Keyed for Entry { type Key = Box<str>; }"),
+            [""; 0]
+        );
+        assert_eq!(rules("pub type Shown = dyn Debug;"), [""; 0]);
+        assert_eq!(rules("pub type Bytes = Vec<u8>;"), [""; 0]);
+    }
+
+    /// num-traits in small: `Num` reaches `Ops`, which has a parameter and a blanket impl.
+    const NUMBERS: &str = "pub trait Ops<Rhs = Self> {}
+        impl<T, Rhs> Ops<Rhs> for T {}
+        pub trait Num: Sized + Ops {}
+        pub trait Cast: Sized { fn cast<T: ToPrim>(n: T) -> Option<Self>; fn fixed(n: f64) -> Self; }";
+
+    #[test]
+    fn numbers_with_no_suffix_under_a_bound_that_suggests() {
+        let refused = [
+            "pub fn half<F: Num + Cast>() -> Option<F> { F::cast(0.5) }",
+            "pub fn two<F: Num + Cast>() -> Option<F> { F::cast(2) }",
+            "pub fn low<F>() -> Option<F> where F: Num + Cast { <F as Cast>::cast(-1.5) }",
+            "pub trait Fl: Num + Cast { fn half() -> Option<Self> { Self::cast(0.5) } }",
+            "impl<F: Num + Cast> Wrap<F> { pub fn half() -> Option<F> { F::cast(0.5) } }",
+            "pub trait Holder { type Item: Ops<u8>; } pub fn half<F: Holder + Cast>() -> Option<F> { F::cast(0.5) }",
+            "pub fn half<F: From<u8> + Cast>() -> Option<F> { F::cast(0.5) }",
+        ];
+        for source in refused {
+            assert_eq!(rules(&format!("{NUMBERS} {source}")), ["R127"], "{source}");
+        }
+        let taken = [
+            // The suffix, or a type from elsewhere.
+            "pub fn half<F: Num + Cast>() -> Option<F> { F::cast(0.5f64) }",
+            "pub fn half<F: Num + Cast>() -> Option<F> { let h: f32 = 0.5; F::cast(h) }",
+            // A function that isn't generic in that argument.
+            "pub fn half<F: Num + Cast>() -> F { F::fixed(0.5) }",
+            // No bound that reaches the blanket impl: none, the trait itself, or `f64`.
+            "pub fn half<F: Cast>() -> Option<F> { F::cast(0.5) }",
+            "pub fn half<F: Ops + Cast>() -> Option<F> { F::cast(0.5) }",
+            "pub fn half<F: From<f64> + Cast>() -> Option<F> { F::cast(0.5) }",
+            // Not through a parameter.
+            "pub fn half<F: Num>(_f: F) -> Option<f64> { <f64 as Cast>::cast(0.5) }",
+            "pub fn half<F: Num>(_f: F) -> Option<f64> { f64::cast(0.5) }",
+        ];
+        for source in taken {
+            assert_eq!(rules(&format!("{NUMBERS} {source}")), [""; 0], "{source}");
+        }
+        // Without the blanket impl, or without the parameter, nothing suggests a type.
+        let no_blanket =
+            NUMBERS.replace("impl<T, Rhs> Ops<Rhs> for T {}", "impl Ops<f64> for f64 {}");
+        assert_eq!(rules(&format!("{no_blanket} {}", refused[0])), [""; 0]);
+        let no_param = NUMBERS
+            .replace("Ops<Rhs = Self>", "Ops")
+            .replace("impl<T, Rhs> Ops<Rhs> for T {}", "impl<T> Ops for T {}");
+        assert_eq!(rules(&format!("{no_param} {}", refused[0])), [""; 0]);
+
+        let (findings, _) = check(&format!("{NUMBERS} {}", refused[3]));
+        assert_eq!(findings[0].message, "`0.5` given to `Self::cast`");
+    }
+
+    #[test]
+    fn a_for_bound_on_a_trait_with_a_for_supertrait() {
+        let both = "pub trait Both<Base>: Mul<Base, Output = Base> + for<'r> Mul<&'r Base, Output = Base> {}";
+        let (findings, _) = check(&format!(
+            "{both}\npub fn compute<T: Copy>(x: &T, y: T) -> T\nwhere\n    for<'a> &'a T: Both<T>,\n{{ x * y }}"
+        ));
+        let found: Vec<_> = findings
+            .iter()
+            .map(|one| (one.rule, &*one.message, one.line, one.within))
+            .collect();
+        assert_eq!(
+            found,
+            [("R407", "`for<..> &'a T: Both<T>`", Some(4), Some(2))]
+        );
+        assert_eq!(
+            rules(&format!(
+                "{both} impl<T: Copy> Wrap<T> where for<'a> &'a T: Both<T> {{}}"
+            )),
+            ["R407"]
+        );
+        // The bound on the parameter itself, a named lifetime, and a trait with no such supertrait.
+        assert_eq!(
+            rules(&format!(
+                "{both} pub fn compute<T: Copy + Both<T>>(x: T, y: &T) -> T {{ x * y }}"
+            )),
+            [""; 0]
+        );
+        assert_eq!(
+            rules(&format!(
+                "{both} pub fn compute<'a, T: Copy>(x: &'a T, y: T) -> T where &'a T: Both<T> {{ x * y }}"
+            )),
+            [""; 0]
+        );
+        assert_eq!(
+            rules(
+                "pub trait Both<Base>: Mul<Base, Output = Base> {} pub fn compute<T: Copy>(x: &T, y: T) -> T where for<'a> &'a T: Both<T> { x * y }"
+            ),
+            [""; 0]
+        );
+        assert_eq!(
+            rules(
+                "pub fn compute<T: Copy>(x: &T, y: T) -> T where for<'a> &'a T: Mul<T, Output = T> { x * y }"
+            ),
+            [""; 0]
+        );
+    }
+
+    #[test]
+    fn items_inside_a_call_of_the_crates_own_macro() {
+        let digits = "macro_rules! cfg_digit { ($a:item $b:item) => { $b }; }";
+        let impls =
+            "impl Iterator for Digits { type Item = u8; fn next(&mut self) -> Option<u8> { None } }
+            impl Iterator for Digits { type Item = u8; fn next(&mut self) -> Option<u8> { None }
+                fn count(self) -> usize { 0 } fn last(self) -> Option<u8> { None } }";
+        assert_eq!(
+            rules(&format!("{digits} cfg_digit!({impls});")),
+            ["R404", "R404"]
+        );
+        // Another crate's macro may give the items another meaning, as `thread_local!` does.
+        assert_eq!(rules(&format!("other::cfg_digit!({impls});")), [""; 0]);
+        assert_eq!(
+            rules("thread_local! { static DEPTH: Cell<u32> = Cell::new(0); }"),
+            ["R502"]
+        );
+        // An item inside a constant isn't part of what the constant runs.
+        assert_eq!(
+            rules("const _: () = { impl Digits { fn len(&self) -> usize { self.0.len() } } };"),
+            [""; 0]
+        );
+    }
+
+    #[test]
+    fn a_float_cast_that_needs_no_proof() {
+        assert_eq!(
+            rules("fn conv(x: f64) -> i32 { unsafe { x.to_int_unchecked::<i32>() } }"),
+            [""; 0]
+        );
+        assert_eq!(
+            rules(
+                "macro_rules! conv { ($f:ident, $i:ty) => { unsafe { $f.to_int_unchecked::<$i>() } }; }"
+            ),
+            [""; 0]
+        );
+        assert_eq!(
+            rules(
+                "fn conv(v: &[f64]) -> i32 { unsafe { v.get_unchecked(0).to_int_unchecked::<i32>() } }"
+            ),
+            ["R401"]
+        );
+        assert_eq!(
+            rules("macro_rules! conv { ($f:ident) => { unsafe { *$f.get_unchecked(0) } }; }"),
+            ["R401"]
+        );
+    }
+
+    #[test]
     fn setup() {
         assert_eq!(
             rules("static COUNT: AtomicUsize = AtomicUsize::new(0);"),
@@ -2239,12 +3147,12 @@ mod tests {
             ),
             [""; 0]
         );
-        // A `dyn` as the target of a `Deref` is another matter, which no rule is about.
+        // A `dyn` as the target of a `Deref` is refused as an associated type with no size.
         assert_eq!(
             rules(
                 "trait Shape {} struct Holds(Box<dyn Shape>); impl std::ops::Deref for Holds { type Target = dyn Shape; fn deref(&self) -> &dyn Shape { &*self.0 } }"
             ),
-            [""; 0]
+            ["R126"]
         );
         // For `str` and a slice, the trait decides.
         let own = "trait Named { fn n(&self) -> usize; }";

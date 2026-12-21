@@ -862,6 +862,74 @@ fn what_the_large_crate_ran_into_is_named() {
 }
 
 #[test]
+fn what_three_unseen_crates_ran_into_is_named() {
+    let said = |step: &str, message: &str, line: Option<usize>| Diagnostic {
+        pass: "build",
+        step: step.to_string(),
+        message: message.to_string(),
+        file: Some("app/src/lib.rs".to_string()),
+        line,
+        column: None,
+        rule: None,
+        text: String::new(),
+    };
+    let rule = |step: &str, message: &str| rule_for(&said(step, message, None), &[]);
+    assert_eq!(
+        rule(
+            "interface",
+            "a constant can't depend on a generic parameter, except to forward a bound's constant, or its impl's const parameter"
+        ),
+        Some("R125")
+    );
+    assert_eq!(
+        rule(
+            "object",
+            "types that a generic bound suggests but doesn't force aren't supported yet"
+        ),
+        Some("R127")
+    );
+    // An impl inside a macro's call: the error is at the call, and names the method.
+    assert_eq!(
+        rule(
+            "theorem",
+            "`biguint-iter-unnamed-constant-block-1-impl-Iterator-for-U32Digits-last` has goals that proofs/ doesn't answer"
+        ),
+        Some("R404")
+    );
+    assert_eq!(
+        rule(
+            "theorem",
+            "`impl-DoubleEndedIterator-for-Down-nth_back` has goals that proofs/ doesn't answer"
+        ),
+        Some("R404")
+    );
+    // Any other function's goals could be about anything.
+    assert_eq!(
+        rule(
+            "theorem",
+            "`impl-Iterator-for-Down-next` has goals that proofs/ doesn't answer"
+        ),
+        None
+    );
+    // Rattle reports a bound that it can't check at the function, and the scan reports
+    // the bound itself, some lines down. The words alone could be about another bound.
+    let words = "the compiler can't yet check this item's statement against its source";
+    assert_eq!(rule("theorem", words), None);
+    let mut bound = found("R407", "src/lib.rs", 593);
+    bound.within = Some(591);
+    let known = [Known {
+        dir: "app".to_string(),
+        findings: vec![bound],
+        outside: Vec::new(),
+    }];
+    assert_eq!(
+        rule_for(&said("theorem", words, Some(591)), &known),
+        Some("R407")
+    );
+    assert_eq!(rule_for(&said("theorem", words, Some(602)), &known), None);
+}
+
+#[test]
 fn a_crate_in_the_modules_own_folder_is_found_too() {
     let known = [
         Known {

@@ -429,6 +429,218 @@ impl Iterator for Down {
 '''
 
 [[case]]
+name = "r115_clone_from"
+rule = "R115"
+note = "`clone_from` is `final`, like most provided methods of the library's traits."
+plain = "refused"
+src = '''
+pub struct Big(pub Vec<u8>);
+
+impl Clone for Big {
+    fn clone(&self) -> Self {
+        Big(self.0.clone())
+    }
+
+    fn clone_from(&mut self, other: &Self) {
+        self.0.clone_from(&other.0);
+    }
+}
+'''
+
+[[case]]
+name = "r115_partial_eq_ne"
+rule = "R115"
+plain = "refused"
+src = '''
+pub struct Id(pub u32);
+
+impl PartialEq for Id {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+
+    fn ne(&self, other: &Self) -> bool {
+        self.0 != other.0
+    }
+}
+'''
+
+[[case]]
+name = "r115_ord_max"
+rule = "R115"
+plain = "refused"
+src = '''
+use core::cmp::Ordering;
+
+#[derive(PartialEq, Eq, PartialOrd)]
+pub struct Id(pub u32);
+
+impl Ord for Id {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0.cmp(&other.0)
+    }
+
+    fn max(self, other: Self) -> Self {
+        if other.0 > self.0 { other } else { self }
+    }
+}
+'''
+
+[[case]]
+name = "r115_write_fmt"
+rule = "R115"
+plain = "refused"
+src = '''
+use core::fmt;
+
+pub struct Count(pub usize);
+
+impl fmt::Write for Count {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        self.0 += s.len();
+        Ok(())
+    }
+
+    fn write_fmt(&mut self, _args: fmt::Arguments<'_>) -> fmt::Result {
+        self.0 += 1;
+        Ok(())
+    }
+}
+'''
+
+[[case]]
+name = "r115_read_take"
+rule = "R115"
+plain = "refused"
+src = '''
+use std::io;
+
+pub struct Zeros;
+
+impl io::Read for Zeros {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        buf.fill(0);
+        Ok(buf.len())
+    }
+
+    fn by_ref(&mut self) -> &mut Self {
+        self
+    }
+}
+'''
+
+[[case]]
+name = "r115_not_final"
+rule = "R115"
+control = true
+note = "Provided methods that aren't `final` can be written: `write_all`, `write_char`, `write_u8`, `hash_slice`."
+plain = "builds"
+src = '''
+use core::fmt;
+use core::hash::{Hash, Hasher};
+use std::io;
+
+pub struct Sink(pub usize);
+
+impl io::Write for Sink {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0 += buf.len();
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
+        self.0 += buf.len();
+        Ok(())
+    }
+}
+
+impl fmt::Write for Sink {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        self.0 += s.len();
+        Ok(())
+    }
+
+    fn write_char(&mut self, c: char) -> fmt::Result {
+        self.0 += c.len_utf8();
+        Ok(())
+    }
+}
+
+pub struct Sum(pub u64);
+
+impl Hasher for Sum {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.0 = self.0.wrapping_add(*b as u64);
+        }
+    }
+
+    fn write_u8(&mut self, i: u8) {
+        self.0 = self.0.wrapping_add(i as u64);
+    }
+}
+
+pub struct Id(pub u32);
+
+impl Hash for Id {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write_u32(self.0);
+    }
+
+    fn hash_slice<H: Hasher>(data: &[Self], state: &mut H)
+    where
+        Self: Sized,
+    {
+        for d in data {
+            d.hash(state);
+        }
+    }
+}
+'''
+
+[[case]]
+name = "r115_own_trait"
+rule = "R115"
+control = true
+note = "A trait of the crate's own may have a provided method by one of those names, and an impl may write it."
+plain = "builds"
+src = '''
+pub trait Write {
+    fn write_str(&mut self, s: &str);
+
+    fn write_fmt(&mut self, n: usize) {
+        let _ = n;
+    }
+}
+
+pub struct Count(pub usize);
+
+impl Write for Count {
+    fn write_str(&mut self, s: &str) {
+        self.0 += s.len();
+    }
+
+    fn write_fmt(&mut self, n: usize) {
+        self.0 += n;
+    }
+}
+
+impl Count {
+    pub fn clone_from(&mut self, other: &Count) {
+        self.0 = other.0;
+    }
+}
+'''
+
+[[case]]
 name = "r116_expr_2021"
 rule = "R116"
 plain = "refused"
@@ -940,6 +1152,525 @@ pub fn make() -> Wrap<String> {
 }
 '''
 
+[[case]]
+name = "r125_const_of_parameter"
+rule = "R125"
+note = "num-traits has this for `Wrapping<T>`: `const ZERO: Self = Wrapping(T::ZERO)`."
+plain = "refused"
+src = '''
+pub trait Zero {
+    const ZERO: Self;
+}
+
+impl Zero for u32 {
+    const ZERO: Self = 0;
+}
+
+pub struct Wrap<T>(pub T);
+
+impl<T: Zero> Zero for Wrap<T> {
+    const ZERO: Self = Wrap(T::ZERO);
+}
+'''
+
+[[case]]
+name = "r125_const_arithmetic"
+rule = "R125"
+plain = "refused"
+src = '''
+pub struct Buf<const N: usize>(pub [u8; N]);
+
+impl<const N: usize> Buf<N> {
+    pub const MASK: usize = N - 1;
+}
+'''
+
+[[case]]
+name = "r125_const_none"
+rule = "R125"
+note = "The value names no parameter, but the type does."
+plain = "refused"
+src = '''
+pub struct Wrap<T>(pub Option<T>);
+
+impl<T> Wrap<T> {
+    pub const NONE: Option<T> = None;
+}
+'''
+
+[[case]]
+name = "r125_trait_default"
+rule = "R125"
+note = "In a trait's default, `Self` is the parameter. Even a forward is refused there."
+plain = "refused"
+src = '''
+pub trait Width {
+    const N: usize;
+    const SAME: usize = Self::N;
+}
+
+impl Width for u8 {
+    const N: usize = 1;
+}
+'''
+
+[[case]]
+name = "r125_const_block"
+rule = "R125"
+plain = "refused"
+src = '''
+use core::mem::MaybeUninit;
+
+pub fn slot<T>() -> MaybeUninit<T> {
+    const { MaybeUninit::<T>::uninit() }
+}
+'''
+
+[[case]]
+name = "r125_forward"
+rule = "R125"
+control = true
+note = "A value that only forwards a bound's constant or a const parameter is taken, and so is a constant that names no parameter."
+plain = "builds"
+src = '''
+pub trait Width {
+    const N: usize;
+    const LIMIT: usize = 8;
+}
+
+impl Width for u8 {
+    const N: usize = 1;
+}
+
+pub struct Wrap<T>(pub T);
+
+impl<T: Width> Width for Wrap<T> {
+    const N: usize = T::N;
+}
+
+pub struct Buf<const N: usize>(pub [u8; N]);
+
+impl<const N: usize> Buf<N> {
+    pub const LEN: usize = N;
+    pub const TAG: u8 = 7;
+    pub const NEXT: u8 = Self::TAG + 1;
+
+    pub fn zeros() -> Self {
+        Buf([0; N])
+    }
+}
+
+pub fn pick<T>(items: &[T]) -> Option<&T> {
+    const AT: usize = 4;
+    items.get(AT).or(items.get(const { 2 + 2 }))
+}
+'''
+
+[[case]]
+name = "r125_function"
+rule = "R125"
+control = true
+note = "The fix: a function in place of the constant."
+plain = "builds"
+src = '''
+pub trait Zero {
+    fn zero() -> Self;
+}
+
+impl Zero for u32 {
+    fn zero() -> Self {
+        0
+    }
+}
+
+pub struct Wrap<T>(pub T);
+
+impl<T: Zero> Zero for Wrap<T> {
+    fn zero() -> Self {
+        Wrap(T::zero())
+    }
+}
+'''
+
+[[case]]
+name = "r126_associated_slice"
+rule = "R126"
+note = "num-bigint has this for num-traits' `FromBytes`: `type Bytes = [u8]`."
+plain = "refused"
+src = '''
+pub trait FromBytes: Sized {
+    type Bytes: ?Sized;
+
+    fn from_be(bytes: &Self::Bytes) -> Self;
+}
+
+pub struct Big(pub Vec<u8>);
+
+impl FromBytes for Big {
+    type Bytes = [u8];
+
+    fn from_be(bytes: &[u8]) -> Self {
+        Big(bytes.to_vec())
+    }
+}
+'''
+
+[[case]]
+name = "r126_index_str"
+rule = "R126"
+note = "The library's traits too, but for `Deref`."
+plain = "refused"
+src = '''
+use core::ops::Index;
+
+pub struct Names(pub Vec<String>);
+
+impl Index<usize> for Names {
+    type Output = str;
+
+    fn index(&self, at: usize) -> &str {
+        &self.0[at]
+    }
+}
+'''
+
+[[case]]
+name = "r126_associated_dyn"
+rule = "R126"
+plain = "refused"
+src = '''
+pub trait Shown {
+    type As: ?Sized;
+
+    fn shown(&self) -> &Self::As;
+}
+
+pub struct Name(pub String);
+
+impl Shown for Name {
+    type As = dyn core::fmt::Debug;
+
+    fn shown(&self) -> &(dyn core::fmt::Debug + 'static) {
+        &self.0
+    }
+}
+'''
+
+[[case]]
+name = "r126_deref_dyn"
+rule = "R126"
+plain = "refused"
+src = '''
+use core::fmt::Debug;
+use core::ops::Deref;
+
+pub struct Holds(pub Box<dyn Debug>);
+
+impl Deref for Holds {
+    type Target = dyn Debug;
+
+    fn deref(&self) -> &(dyn Debug + 'static) {
+        &*self.0
+    }
+}
+'''
+
+[[case]]
+name = "r126_associated_path"
+rule = "R126"
+plain = "refused"
+src = '''
+use std::path::{Path, PathBuf};
+
+pub trait Located {
+    type At: ?Sized;
+
+    fn at(&self) -> &Self::At;
+}
+
+pub struct File(pub PathBuf);
+
+impl Located for File {
+    type At = Path;
+
+    fn at(&self) -> &Path {
+        &self.0
+    }
+}
+'''
+
+[[case]]
+name = "r126_alias"
+rule = "R126"
+note = "A `type` item can stand for a `dyn`, but not for `str` or a slice."
+plain = "refused"
+src = '''
+pub type Bytes = [u8];
+
+pub fn size(b: &Bytes) -> usize {
+    b.len()
+}
+'''
+
+[[case]]
+name = "r126_sized"
+rule = "R126"
+control = true
+note = "A sized type, `Deref` to a slice, and a `type` item for a `dyn`."
+plain = "builds"
+src = '''
+use core::fmt::Debug;
+use core::ops::{Deref, Index};
+
+pub trait FromBytes: Sized {
+    type Bytes: ?Sized;
+
+    fn from_be(bytes: &Self::Bytes) -> Self;
+}
+
+pub struct Word(pub u32);
+
+impl FromBytes for Word {
+    type Bytes = [u8; 4];
+
+    fn from_be(bytes: &[u8; 4]) -> Self {
+        Word(u32::from_be_bytes(*bytes))
+    }
+}
+
+pub struct Buf(pub Vec<Vec<u8>>);
+
+impl Index<usize> for Buf {
+    type Output = Vec<u8>;
+
+    fn index(&self, at: usize) -> &Vec<u8> {
+        &self.0[at]
+    }
+}
+
+pub struct Raw(pub Vec<u8>);
+
+impl Deref for Raw {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+pub type Shown = dyn Debug;
+
+pub fn show(item: &Shown) -> String {
+    format!("{item:?}")
+}
+'''
+
+[[case]]
+name = "r127_number"
+rule = "R127"
+note = "num-traits in small: `Num` reaches `Ops`, which has a parameter and an impl for every type. Its `Float` has `Self::from(0.5)`."
+plain = "refused"
+src = '''
+pub trait ToPrim {
+    fn to_f64(&self) -> f64;
+}
+
+impl ToPrim for f32 {
+    fn to_f64(&self) -> f64 {
+        *self as f64
+    }
+}
+
+impl ToPrim for f64 {
+    fn to_f64(&self) -> f64 {
+        *self
+    }
+}
+
+pub trait Ops<Rhs = Self> {}
+
+impl<T, Rhs> Ops<Rhs> for T {}
+
+pub trait Num: Sized + Ops {}
+
+pub trait Cast: Sized {
+    fn cast<T: ToPrim>(n: T) -> Option<Self>;
+}
+
+impl Cast for f64 {
+    fn cast<T: ToPrim>(n: T) -> Option<Self> {
+        Some(n.to_f64())
+    }
+}
+
+pub fn half<F: Num + Cast>() -> Option<F> {
+    F::cast(0.5)
+}
+'''
+
+[[case]]
+name = "r127_trait_default"
+rule = "R127"
+note = "In a trait, its own supertraits are bounds in scope, and `Self` is the parameter."
+plain = "refused"
+src = '''
+pub trait ToPrim {
+    fn to_i64(&self) -> i64;
+}
+
+impl ToPrim for i32 {
+    fn to_i64(&self) -> i64 {
+        *self as i64
+    }
+}
+
+impl ToPrim for u8 {
+    fn to_i64(&self) -> i64 {
+        *self as i64
+    }
+}
+
+pub trait Ops<Rhs = Self> {}
+
+impl<T, Rhs> Ops<Rhs> for T {}
+
+pub trait Num: Sized + Ops {}
+
+pub trait Cast: Sized {
+    fn cast<T: ToPrim>(n: T) -> Option<Self>;
+}
+
+pub trait Int: Num + Cast {
+    fn two() -> Option<Self> {
+        Self::cast(2)
+    }
+}
+'''
+
+[[case]]
+name = "r127_from_bound"
+rule = "R127"
+note = "A bound of `From` on a number that isn't a default does the same."
+plain = "refused"
+src = '''
+pub trait ToPrim {
+    fn to_f64(&self) -> f64;
+}
+
+impl ToPrim for f32 {
+    fn to_f64(&self) -> f64 {
+        *self as f64
+    }
+}
+
+impl ToPrim for f64 {
+    fn to_f64(&self) -> f64 {
+        *self
+    }
+}
+
+pub trait Cast: Sized {
+    fn cast<T: ToPrim>(n: T) -> Option<Self>;
+}
+
+pub fn half<F: From<u8> + Cast>() -> Option<F> {
+    F::cast(0.5)
+}
+'''
+
+[[case]]
+name = "r127_suffix"
+rule = "R127"
+control = true
+note = "The fix: the suffix that the default gives."
+plain = "builds"
+src = '''
+pub trait ToPrim {
+    fn to_f64(&self) -> f64;
+}
+
+impl ToPrim for f32 {
+    fn to_f64(&self) -> f64 {
+        *self as f64
+    }
+}
+
+impl ToPrim for f64 {
+    fn to_f64(&self) -> f64 {
+        *self
+    }
+}
+
+pub trait Ops<Rhs = Self> {}
+
+impl<T, Rhs> Ops<Rhs> for T {}
+
+pub trait Num: Sized + Ops {}
+
+pub trait Cast: Sized {
+    fn cast<T: ToPrim>(n: T) -> Option<Self>;
+    fn fixed(n: f64) -> Self;
+}
+
+pub fn half<F: Num + Cast>() -> Option<F> {
+    F::cast(0.5f64)
+}
+
+pub fn fixed<F: Num + Cast>() -> F {
+    F::fixed(0.5)
+}
+'''
+
+[[case]]
+name = "r127_nothing_suggests"
+rule = "R127"
+control = true
+note = "With no blanket impl behind the bounds, or with the trait as the bound itself, the default decides."
+plain = "builds"
+src = '''
+pub trait ToPrim {
+    fn to_f64(&self) -> f64;
+}
+
+impl ToPrim for f32 {
+    fn to_f64(&self) -> f64 {
+        *self as f64
+    }
+}
+
+impl ToPrim for f64 {
+    fn to_f64(&self) -> f64 {
+        *self
+    }
+}
+
+pub trait Ops<Rhs = Self> {}
+
+impl<T, Rhs> Ops<Rhs> for T {}
+
+pub trait Plain<Rhs = Self> {}
+
+impl Plain<f64> for f64 {}
+
+pub trait Num: Sized + Plain {}
+
+pub trait Cast: Sized {
+    fn cast<T: ToPrim>(n: T) -> Option<Self>;
+}
+
+pub fn half<F: Num + Cast>() -> Option<F> {
+    F::cast(0.5)
+}
+
+pub fn direct<F: Ops + Cast>() -> Option<F> {
+    F::cast(0.5)
+}
+
+pub fn of_default<F: From<f64> + Cast>() -> Option<F> {
+    F::cast(0.5)
+}
+'''
+
 # ---- The library ----------------------------------------------------------
 
 [[case]]
@@ -1355,6 +2086,29 @@ pub fn first(items: &[u32]) -> u32 {
 '''
 
 [[case]]
+name = "r401_float_cast"
+rule = "R401"
+control = true
+note = "`to_int_unchecked` on a name is proved as it is, so the scan leaves it alone."
+init = "builds"
+proved = "builds"
+src = '''
+pub fn whole(x: f64) -> i32 {
+    unsafe { x.to_int_unchecked::<i32>() }
+}
+
+macro_rules! cast {
+    ($float:ident, $int:ty) => {
+        unsafe { $float.to_int_unchecked::<$int>() }
+    };
+}
+
+pub fn small(x: f32) -> u8 {
+    cast!(x, u8)
+}
+'''
+
+[[case]]
 name = "r402_foreign"
 rule = "R402"
 init = "builds"
@@ -1428,6 +2182,52 @@ impl Iterator for Down {
         }
     }
 }
+'''
+
+[[case]]
+name = "r404_in_macro"
+rule = "R404"
+note = "num-bigint has its iterators inside a call of its own macro, which picks one of two items. The scan reads both."
+init = "builds"
+proved = "refused"
+src = '''
+macro_rules! cfg_digit {
+    ($item32:item $item64:item) => {
+        #[cfg(not(target_pointer_width = "64"))]
+        $item32
+        #[cfg(target_pointer_width = "64")]
+        $item64
+    };
+}
+
+pub struct Down(pub u32);
+
+cfg_digit!(
+    impl Iterator for Down {
+        type Item = u32;
+
+        fn next(&mut self) -> Option<u32> {
+            None
+        }
+    }
+
+    impl Iterator for Down {
+        type Item = u32;
+
+        fn next(&mut self) -> Option<u32> {
+            if self.0 == 0 {
+                None
+            } else {
+                self.0 -= 1;
+                Some(self.0)
+            }
+        }
+
+        fn last(self) -> Option<u32> {
+            if self.0 == 0 { None } else { Some(0) }
+        }
+    }
+);
 '''
 
 [[case]]
@@ -1507,6 +2307,57 @@ pub fn absolute(name: &Name) -> bool {
 }
 '''
 
+[[case]]
+name = "r407_for_bound"
+rule = "R407"
+note = "num-traits has `RefNum`, whose supertrait is under a `for<'r>`, and tests with `for<'a> &'a T: RefNum<T>`."
+init = "builds"
+proved = "refused"
+src = '''
+use core::ops::Mul;
+
+pub trait Both<Base>: Mul<Base, Output = Base> + for<'r> Mul<&'r Base, Output = Base> {}
+
+impl<T, Base> Both<Base> for T where T: Mul<Base, Output = Base> + for<'r> Mul<&'r Base, Output = Base> {}
+
+pub fn compute<T: Copy>(x: &T, y: T) -> T where for<'a> &'a T: Both<T> {
+    x * y
+}
+'''
+
+[[case]]
+name = "r407_plain_bounds"
+rule = "R407"
+control = true
+note = "The fix: the traits that the function uses. A bound on the parameter itself, or with a lifetime that has a name, is proved too."
+init = "builds"
+proved = "builds"
+src = '''
+use core::ops::Mul;
+
+pub trait Both<Base>: Mul<Base, Output = Base> + for<'r> Mul<&'r Base, Output = Base> {}
+
+impl<T, Base> Both<Base> for T where T: Mul<Base, Output = Base> + for<'r> Mul<&'r Base, Output = Base> {}
+
+pub fn compute<T: Copy>(x: &T, y: T) -> T
+where
+    for<'a> &'a T: Mul<T, Output = T>,
+{
+    x * y
+}
+
+pub fn owned<T: Copy + Both<T>>(x: T, y: &T) -> T {
+    x * y
+}
+
+pub fn named<'a, T: Copy>(x: &'a T, y: T) -> T
+where
+    &'a T: Both<T>,
+{
+    x * y
+}
+'''
+
 # ---- Settings for the Bazel rule ------------------------------------------
 
 [[case]]
@@ -1558,6 +2409,28 @@ static COUNT: AtomicUsize = AtomicUsize::new(0);
 
 pub fn next() -> usize {
     COUNT.fetch_add(1, Ordering::Relaxed)
+}
+'''
+
+[[case]]
+name = "r503_item_in_const"
+rule = "R503"
+control = true
+note = "An item inside a constant's block isn't run for the constant, so its calls need no setting."
+plain = "builds"
+src = '''
+pub struct Digits(pub Vec<u32>);
+
+const _: () = {
+    impl Digits {
+        pub fn len(&self) -> usize {
+            self.0.len()
+        }
+    }
+};
+
+pub fn size(digits: &Digits) -> usize {
+    digits.len()
 }
 '''
 

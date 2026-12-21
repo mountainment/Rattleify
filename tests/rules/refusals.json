@@ -84,7 +84,7 @@
   "case": "r101_static_mut",
   "rule": "R101",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "not supported yet: `static mut`",
@@ -109,7 +109,7 @@
   "case": "r102_union",
   "rule": "R102",
   "build": "plain",
-  "step": "bodies",
+  "step": "object",
   "errors": [
    {
     "message": "unions aren't supported yet",
@@ -134,7 +134,7 @@
   "case": "r103_packed",
   "rule": "R103",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "not supported yet: a `repr` other than a struct's `C`, `transparent` or `align`, or an enum's integer type of up to 64 bits",
@@ -154,7 +154,7 @@
   "case": "r104_repr_c_enum",
   "rule": "R104",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "not supported yet: a `repr` other than a struct's `C`, `transparent` or `align`, or an enum's integer type of up to 64 bits",
@@ -174,7 +174,7 @@
   "case": "r105_asm",
   "rule": "R105",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "nothing named `arch` is in scope",
@@ -204,7 +204,7 @@
   "case": "r106_core_arch",
   "rule": "R106",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "nothing named `arch` is in scope",
@@ -234,7 +234,7 @@
   "case": "r107_include_bytes",
   "rule": "R107",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "no macro named `include_bytes` is in scope",
@@ -254,7 +254,7 @@
   "case": "r108_derive",
   "rule": "R108",
   "build": "plain",
-  "step": "object",
+  "step": "interface",
   "errors": [
    {
     "message": "nothing named `serde` is in scope",
@@ -274,7 +274,7 @@
   "case": "r109_attribute",
   "rule": "R109",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "expected `]`",
@@ -294,7 +294,7 @@
   "case": "r110_extern_system",
   "rule": "R110",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "not supported yet: an `extern fn` whose ABI isn't \"C\"",
@@ -314,7 +314,7 @@
   "case": "r111_extern_static",
   "rule": "R111",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "not supported yet: statics in `extern` blocks",
@@ -344,7 +344,7 @@
   "case": "r112_link",
   "rule": "R112",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "unknown attribute",
@@ -374,7 +374,7 @@
   "case": "r113_global_allocator",
   "rule": "R113",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "nothing named `GlobalAlloc` is in scope",
@@ -429,7 +429,7 @@
   "case": "r114_read_volatile",
   "rule": "R114",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "nothing named `read_volatile` is in scope",
@@ -454,7 +454,7 @@
   "case": "r115_iterator_fold",
   "rule": "R115",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own",
@@ -471,10 +471,110 @@
   ]
  },
  {
+  "case": "r115_clone_from",
+  "rule": "R115",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own",
+    "file": "src/lib.rs",
+    "line": 8
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R115",
+    "file": "src/lib.rs",
+    "line": 8
+   }
+  ]
+ },
+ {
+  "case": "r115_partial_eq_ne",
+  "rule": "R115",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own",
+    "file": "src/lib.rs",
+    "line": 8
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R115",
+    "file": "src/lib.rs",
+    "line": 8
+   }
+  ]
+ },
+ {
+  "case": "r115_ord_max",
+  "rule": "R115",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own",
+    "file": "src/lib.rs",
+    "line": 11
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R115",
+    "file": "src/lib.rs",
+    "line": 11
+   }
+  ]
+ },
+ {
+  "case": "r115_write_fmt",
+  "rule": "R115",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own",
+    "file": "src/lib.rs",
+    "line": 11
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R115",
+    "file": "src/lib.rs",
+    "line": 11
+   }
+  ]
+ },
+ {
+  "case": "r115_read_take",
+  "rule": "R115",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own",
+    "file": "src/lib.rs",
+    "line": 11
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R115",
+    "file": "src/lib.rs",
+    "line": 11
+   }
+  ]
+ },
+ {
   "case": "r116_expr_2021",
   "rule": "R116",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "these rules are malformed, or have an unsupported fragment",
@@ -494,7 +594,7 @@
   "case": "r117_raw_name",
   "rule": "R117",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "`r#` can't come before this word; it is for keywords such as `type`",
@@ -514,7 +614,7 @@
   "case": "r118_impl_os_str",
   "rule": "R118",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
@@ -534,7 +634,7 @@
   "case": "r118_impl_path",
   "rule": "R118",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
@@ -594,7 +694,7 @@
   "case": "r119_borrow_path",
   "rule": "R119",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "not supported yet: `str`, a slice or a `dyn` as an argument of this trait",
@@ -674,7 +774,7 @@
   "case": "r120_associated_type",
   "rule": "R120",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "not supported yet: an impl for `str` or a slice, of another crate's trait or with an associated type",
@@ -734,7 +834,7 @@
   "case": "r122_deref_os_str",
   "rule": "R122",
   "build": "plain",
-  "step": "interface",
+  "step": "object",
   "errors": [
    {
     "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
@@ -774,7 +874,7 @@
   "case": "r123_type_name",
   "rule": "R123",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "`T` doesn't implement `Any`, since `T` doesn't implement `Spelled`",
@@ -811,10 +911,290 @@
   ]
  },
  {
+  "case": "r125_const_of_parameter",
+  "rule": "R125",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "a constant can't depend on a generic parameter, except to forward a bound's constant, or its impl's const parameter (a `usize` in a trait's impl)",
+    "file": "src/lib.rs",
+    "line": 12
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R125",
+    "file": "src/lib.rs",
+    "line": 12
+   }
+  ]
+ },
+ {
+  "case": "r125_const_arithmetic",
+  "rule": "R125",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "a constant can't depend on a generic parameter, except to forward a bound's constant, or its impl's const parameter (a `usize` in a trait's impl)",
+    "file": "src/lib.rs",
+    "line": 4
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R125",
+    "file": "src/lib.rs",
+    "line": 4
+   }
+  ]
+ },
+ {
+  "case": "r125_const_none",
+  "rule": "R125",
+  "build": "plain",
+  "step": "object",
+  "errors": [
+   {
+    "message": "a constant can't depend on a generic parameter, except to forward a bound's constant, or its impl's const parameter (a `usize` in a trait's impl)",
+    "file": "src/lib.rs",
+    "line": 4
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R125",
+    "file": "src/lib.rs",
+    "line": 4
+   }
+  ]
+ },
+ {
+  "case": "r125_trait_default",
+  "rule": "R125",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "a constant can't depend on a generic parameter, except to forward a bound's constant, or its impl's const parameter (a `usize` in a trait's impl)",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R125",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ]
+ },
+ {
+  "case": "r125_const_block",
+  "rule": "R125",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "a constant can't depend on a generic parameter, except to forward a bound's constant, or its impl's const parameter (a `usize` in a trait's impl)",
+    "file": "src/lib.rs",
+    "line": 4
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R125",
+    "file": "src/lib.rs",
+    "line": 4
+   }
+  ]
+ },
+ {
+  "case": "r126_associated_slice",
+  "rule": "R126",
+  "build": "plain",
+  "step": "object",
+  "errors": [
+   {
+    "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
+    "file": "src/lib.rs",
+    "line": 10
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R126",
+    "file": "src/lib.rs",
+    "line": 10
+   }
+  ]
+ },
+ {
+  "case": "r126_index_str",
+  "rule": "R126",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
+    "file": "src/lib.rs",
+    "line": 6
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R126",
+    "file": "src/lib.rs",
+    "line": 6
+   }
+  ]
+ },
+ {
+  "case": "r126_associated_dyn",
+  "rule": "R126",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
+    "file": "src/lib.rs",
+    "line": 10
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R126",
+    "file": "src/lib.rs",
+    "line": 10
+   }
+  ]
+ },
+ {
+  "case": "r126_deref_dyn",
+  "rule": "R126",
+  "build": "plain",
+  "step": "object",
+  "errors": [
+   {
+    "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
+    "file": "src/lib.rs",
+    "line": 7
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R126",
+    "file": "src/lib.rs",
+    "line": 7
+   }
+  ]
+ },
+ {
+  "case": "r126_associated_path",
+  "rule": "R126",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
+    "file": "src/lib.rs",
+    "line": 12
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R126",
+    "file": "src/lib.rs",
+    "line": 12
+   }
+  ]
+ },
+ {
+  "case": "r126_alias",
+  "rule": "R126",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R126",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ]
+ },
+ {
+  "case": "r127_number",
+  "rule": "R127",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "types that a generic bound suggests but doesn't force aren't supported yet",
+    "file": "src/lib.rs",
+    "line": 34
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R127",
+    "file": "src/lib.rs",
+    "line": 34
+   }
+  ]
+ },
+ {
+  "case": "r127_trait_default",
+  "rule": "R127",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "types that a generic bound suggests but doesn't force aren't supported yet",
+    "file": "src/lib.rs",
+    "line": 29
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R127",
+    "file": "src/lib.rs",
+    "line": 29
+   }
+  ]
+ },
+ {
+  "case": "r127_from_bound",
+  "rule": "R127",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "types that a generic bound suggests but doesn't force aren't supported yet",
+    "file": "src/lib.rs",
+    "line": 22
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R127",
+    "file": "src/lib.rs",
+    "line": 22
+   }
+  ]
+ },
+ {
   "case": "r201_command",
   "rule": "R201",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "nothing named `Command` is in scope",
@@ -834,7 +1214,7 @@
   "case": "r202_set_var",
   "rule": "R202",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "nothing named `set_var` is in scope",
@@ -904,7 +1284,7 @@
   "case": "r206_flatten",
   "rule": "R206",
   "build": "plain",
-  "step": "interface",
+  "step": "object",
   "errors": [
    {
     "message": "these generic arguments don't fit",
@@ -924,7 +1304,7 @@
   "case": "r207_from_encoded_bytes",
   "rule": "R207",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "this type or trait has no member `from_encoded_bytes_unchecked`",
@@ -949,7 +1329,7 @@
   "case": "r207_into_boxed_os_str",
   "rule": "R207",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "`OsString` has no method `into_boxed_os_str` in scope",
@@ -1036,6 +1416,26 @@
   ]
  },
  {
+  "case": "r404_in_macro",
+  "rule": "R404",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "`impl-Iterator-for-Down-last` has goals that proofs/ doesn't answer",
+    "file": "src/lib.rs",
+    "line": 12
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R404",
+    "file": "src/lib.rs",
+    "line": 33
+   }
+  ]
+ },
+ {
   "case": "r405_downcast",
   "rule": "R405",
   "build": "proved",
@@ -1070,6 +1470,26 @@
     "rule": "R406",
     "file": "src/lib.rs",
     "line": 3
+   }
+  ]
+ },
+ {
+  "case": "r407_for_bound",
+  "rule": "R407",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "the compiler can't yet check this item's statement against its source",
+    "file": "src/lib.rs",
+    "line": 7
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R407",
+    "file": "src/lib.rs",
+    "line": 7
    }
   ]
  },
@@ -1137,7 +1557,7 @@
   "case": "r601_feature",
   "rule": "R601",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "unknown attribute",
@@ -1157,7 +1577,7 @@
   "case": "r607_as_deref",
   "rule": "R607",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "`&Name` doesn't implement `ToTarget<Target = &str>`",

@@ -2,7 +2,7 @@
 
 Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 
-231 checks agree and 0 differ.
+297 checks agree and 0 differ.
 
 ## Every check
 
@@ -63,6 +63,20 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R115 | `r115_iterator_fold` | plain build | refused | refused | yes |
 | R115 | `r115_iterator_size_hint` | scan | doesn't report it | doesn't report it | yes |
 | R115 | `r115_iterator_size_hint` | plain build | builds | builds | yes |
+| R115 | `r115_clone_from` | scan | reports it | reports it | yes |
+| R115 | `r115_clone_from` | plain build | refused | refused | yes |
+| R115 | `r115_partial_eq_ne` | scan | reports it | reports it | yes |
+| R115 | `r115_partial_eq_ne` | plain build | refused | refused | yes |
+| R115 | `r115_ord_max` | scan | reports it | reports it | yes |
+| R115 | `r115_ord_max` | plain build | refused | refused | yes |
+| R115 | `r115_write_fmt` | scan | reports it | reports it | yes |
+| R115 | `r115_write_fmt` | plain build | refused | refused | yes |
+| R115 | `r115_read_take` | scan | reports it | reports it | yes |
+| R115 | `r115_read_take` | plain build | refused | refused | yes |
+| R115 | `r115_not_final` | scan | doesn't report it | doesn't report it | yes |
+| R115 | `r115_not_final` | plain build | builds | builds | yes |
+| R115 | `r115_own_trait` | scan | doesn't report it | doesn't report it | yes |
+| R115 | `r115_own_trait` | plain build | builds | builds | yes |
 | R116 | `r116_expr_2021` | scan | reports it | reports it | yes |
 | R116 | `r116_expr_2021` | plain build | refused | refused | yes |
 | R116 | `r116_expr` | scan | doesn't report it | doesn't report it | yes |
@@ -119,6 +133,44 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R124 | `r124_own_type_of_str` | plain build | refused | refused | yes |
 | R124 | `r124_own_type_of_string` | scan | doesn't report it | doesn't report it | yes |
 | R124 | `r124_own_type_of_string` | plain build | builds | builds | yes |
+| R125 | `r125_const_of_parameter` | scan | reports it | reports it | yes |
+| R125 | `r125_const_of_parameter` | plain build | refused | refused | yes |
+| R125 | `r125_const_arithmetic` | scan | reports it | reports it | yes |
+| R125 | `r125_const_arithmetic` | plain build | refused | refused | yes |
+| R125 | `r125_const_none` | scan | reports it | reports it | yes |
+| R125 | `r125_const_none` | plain build | refused | refused | yes |
+| R125 | `r125_trait_default` | scan | reports it | reports it | yes |
+| R125 | `r125_trait_default` | plain build | refused | refused | yes |
+| R125 | `r125_const_block` | scan | reports it | reports it | yes |
+| R125 | `r125_const_block` | plain build | refused | refused | yes |
+| R125 | `r125_forward` | scan | doesn't report it | doesn't report it | yes |
+| R125 | `r125_forward` | plain build | builds | builds | yes |
+| R125 | `r125_function` | scan | doesn't report it | doesn't report it | yes |
+| R125 | `r125_function` | plain build | builds | builds | yes |
+| R126 | `r126_associated_slice` | scan | reports it | reports it | yes |
+| R126 | `r126_associated_slice` | plain build | refused | refused | yes |
+| R126 | `r126_index_str` | scan | reports it | reports it | yes |
+| R126 | `r126_index_str` | plain build | refused | refused | yes |
+| R126 | `r126_associated_dyn` | scan | reports it | reports it | yes |
+| R126 | `r126_associated_dyn` | plain build | refused | refused | yes |
+| R126 | `r126_deref_dyn` | scan | reports it | reports it | yes |
+| R126 | `r126_deref_dyn` | plain build | refused | refused | yes |
+| R126 | `r126_associated_path` | scan | reports it | reports it | yes |
+| R126 | `r126_associated_path` | plain build | refused | refused | yes |
+| R126 | `r126_alias` | scan | reports it | reports it | yes |
+| R126 | `r126_alias` | plain build | refused | refused | yes |
+| R126 | `r126_sized` | scan | doesn't report it | doesn't report it | yes |
+| R126 | `r126_sized` | plain build | builds | builds | yes |
+| R127 | `r127_number` | scan | reports it | reports it | yes |
+| R127 | `r127_number` | plain build | refused | refused | yes |
+| R127 | `r127_trait_default` | scan | reports it | reports it | yes |
+| R127 | `r127_trait_default` | plain build | refused | refused | yes |
+| R127 | `r127_from_bound` | scan | reports it | reports it | yes |
+| R127 | `r127_from_bound` | plain build | refused | refused | yes |
+| R127 | `r127_suffix` | scan | doesn't report it | doesn't report it | yes |
+| R127 | `r127_suffix` | plain build | builds | builds | yes |
+| R127 | `r127_nothing_suggests` | scan | doesn't report it | doesn't report it | yes |
+| R127 | `r127_nothing_suggests` | plain build | builds | builds | yes |
 | R201 | `r201_command` | scan | reports it | reports it | yes |
 | R201 | `r201_command` | plain build | refused | refused | yes |
 | R202 | `r202_set_var` | scan | reports it | reports it | yes |
@@ -172,6 +224,9 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R401 | `r401_unsafe` | scan | reports it | reports it | yes |
 | R401 | `r401_unsafe` | init build | builds | builds | yes |
 | R401 | `r401_unsafe` | proved build | refused | refused | yes |
+| R401 | `r401_float_cast` | scan | doesn't report it | doesn't report it | yes |
+| R401 | `r401_float_cast` | init build | builds | builds | yes |
+| R401 | `r401_float_cast` | proved build | builds | builds | yes |
 | R402 | `r402_foreign` | scan | reports it | reports it | yes |
 | R402 | `r402_foreign` | init build | builds | builds | yes |
 | R402 | `r402_foreign` | proved build | refused | refused | yes |
@@ -183,6 +238,9 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R404 | `r404_iterator_count` | proved build | refused | refused | yes |
 | R404 | `r404_iterator_plain` | scan | doesn't report it | doesn't report it | yes |
 | R404 | `r404_iterator_plain` | proved build | builds | builds | yes |
+| R404 | `r404_in_macro` | scan | reports it | reports it | yes |
+| R404 | `r404_in_macro` | init build | builds | builds | yes |
+| R404 | `r404_in_macro` | proved build | refused | refused | yes |
 | R405 | `r405_downcast` | scan | reports it | reports it | yes |
 | R405 | `r405_downcast` | init build | builds | builds | yes |
 | R405 | `r405_downcast` | proved build | refused | refused | yes |
@@ -196,6 +254,12 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R406 | `r406_as_ref_path` | proved build | refused | refused | yes |
 | R406 | `r406_path_new` | scan | doesn't report it | doesn't report it | yes |
 | R406 | `r406_path_new` | proved build | builds | builds | yes |
+| R407 | `r407_for_bound` | scan | reports it | reports it | yes |
+| R407 | `r407_for_bound` | init build | builds | builds | yes |
+| R407 | `r407_for_bound` | proved build | refused | refused | yes |
+| R407 | `r407_plain_bounds` | scan | doesn't report it | doesn't report it | yes |
+| R407 | `r407_plain_bounds` | init build | builds | builds | yes |
+| R407 | `r407_plain_bounds` | proved build | builds | builds | yes |
 | R501 | `r501_env` | scan | reports it | reports it | yes |
 | R501 | `r501_env` | plain build | refused | refused | yes |
 | R501 | `r501_env` | init build | builds | builds | yes |
@@ -209,6 +273,8 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R503 | `r503_static_call` | bare build | refused | refused | yes |
 | R503 | `r503_static_call` | init build | builds | builds | yes |
 | R503 | `r503_static_call` | proved build | builds | builds | yes |
+| R503 | `r503_item_in_const` | scan | doesn't report it | doesn't report it | yes |
+| R503 | `r503_item_in_const` | plain build | builds | builds | yes |
 | R601 | `r601_feature` | scan | reports it | reports it | yes |
 | R601 | `r601_feature` | plain build | refused | refused | yes |
 | R602 | `r602_impl_str` | scan | reports it | reports it | yes |
@@ -261,6 +327,11 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 - `r113_global_allocator`, plain: `error: nothing named `GlobalAlloc` is in scope`
 - `r114_read_volatile`, plain: `error: nothing named `read_volatile` is in scope`
 - `r115_iterator_fold`, plain: `error: delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own`
+- `r115_clone_from`, plain: `error: delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own`
+- `r115_partial_eq_ne`, plain: `error: delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own`
+- `r115_ord_max`, plain: `error: delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own`
+- `r115_write_fmt`, plain: `error: delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own`
+- `r115_read_take`, plain: `error: delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own`
 - `r116_expr_2021`, plain: `error: these rules are malformed, or have an unsupported fragment`
 - `r117_raw_name`, plain: `error: `r#` can't come before this word; it is for keywords such as `type``
 - `r118_impl_os_str`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
@@ -278,6 +349,20 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 - `r123_type_id`, plain: `error: `T` doesn't implement `Any`, since `T` doesn't implement `Spelled``
 - `r123_type_name`, plain: `error: `T` doesn't implement `Any`, since `T` doesn't implement `Spelled``
 - `r124_own_type_of_str`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r125_const_of_parameter`, plain: `error: a constant can't depend on a generic parameter, except to forward a bound's constant, or its impl's const parameter (a `usize` in a trait's impl)`
+- `r125_const_arithmetic`, plain: `error: a constant can't depend on a generic parameter, except to forward a bound's constant, or its impl's const parameter (a `usize` in a trait's impl)`
+- `r125_const_none`, plain: `error: a constant can't depend on a generic parameter, except to forward a bound's constant, or its impl's const parameter (a `usize` in a trait's impl)`
+- `r125_trait_default`, plain: `error: a constant can't depend on a generic parameter, except to forward a bound's constant, or its impl's const parameter (a `usize` in a trait's impl)`
+- `r125_const_block`, plain: `error: a constant can't depend on a generic parameter, except to forward a bound's constant, or its impl's const parameter (a `usize` in a trait's impl)`
+- `r126_associated_slice`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r126_index_str`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r126_associated_dyn`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r126_deref_dyn`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r126_associated_path`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r126_alias`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r127_number`, plain: `error: types that a generic bound suggests but doesn't force aren't supported yet`
+- `r127_trait_default`, plain: `error: types that a generic bound suggests but doesn't force aren't supported yet`
+- `r127_from_bound`, plain: `error: types that a generic bound suggests but doesn't force aren't supported yet`
 - `r201_command`, plain: `error: nothing named `Command` is in scope`
 - `r202_set_var`, plain: `error: nothing named `set_var` is in scope`
 - `r204_new_cyclic`, plain: `error: this type or trait has no member `new_cyclic``
@@ -288,8 +373,10 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 - `r401_unsafe`, proved: `error: no rule proves this statement: this makes or follows a raw pointer`
 - `r402_foreign`, proved: `error: a proved function uses `r402_foreign::abs`, which is foreign and unsafe`
 - `r404_iterator_count`, proved: `error: `impl-Iterator-for-Down-count` has goals that proofs/ doesn't answer`
+- `r404_in_macro`, proved: `error: `impl-Iterator-for-Down-last` has goals that proofs/ doesn't answer`
 - `r405_downcast`, proved: `error: the program needs `alloc::object::unproved::impl-Box-dyn-Any-Drop-b::downcast`, which is foreign or which its crate's theorem leaves out`
 - `r406_as_ref_path`, proved: `error: this impl owes `AsPath`'s `text: Self → List ℕ`; export `impl-AsRef-std-path-Path-for-Name-text` from specs/Impls.antt, or from proofs/Impls.antt if it is only a proof. If a method's proof needs a contract on a helper or a closure, rename a .rs file to .rt`
+- `r407_for_bound`, proved: `error: the compiler can't yet check this item's statement against its source`
 - `r501_env`, plain: `error: the build gives no variable of this name, as with `--env``
 - `r502_thread_local`, bare: `error: the codegen interfaces don't describe `std::thread::local_key::LocalKey`, so one is out of date, or a constant needs it and the crate's rule lacks `const_eval = True``
 - `r503_static_call`, bare: `error: the codegen interfaces don't describe `core::sync::atomic::plain::Atomic`, so one is out of date, or a constant needs it and the crate's rule lacks `const_eval = True``

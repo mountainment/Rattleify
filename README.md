@@ -28,6 +28,8 @@ The files that `init` writes follow Rattle's documentation and its own example o
 
 **One large crate has been built**: `clap_builder` 4.6 with the three crates that it depends on, 32,750 lines in all. After changes to 20 of their 66 files, Rattle proved all four memory safe and ran their 178 unit tests. [What it took](#what-rattle-made-of-a-large-crate) is below. That is one family of crates with one set of features, and the result is no longer a drop-in `clap_builder`. None of this makes a port correct beyond the cases in its recording. For any other crate the first build is the check.
 
+**The scan has been measured once on crates that its rules weren't written from**: `num-traits`, `num-integer` and `num-bigint`, 19,775 lines. Rattle stopped at 21 places before it proved them, and the scan had named 5 of those beforehand, with no false blocker. [The count](#how-much-the-scan-predicted-on-three-crates-it-had-never-seen) is below. So on unfamiliar code, expect the scan to save some build rounds, not most.
+
 Rattle itself is a research preview that Anthropic doesn't maintain. Don't use it, or a port made with this tool, in production.
 
 ## Install
@@ -148,17 +150,17 @@ For code that isn't Rust, the skill sends the agent to [Rust Anything's own skil
 | Rules | About |
 |---|---|
 | R001 to R014 | The package: procedural macro crates, build scripts, dependencies, edition, features, targets |
-| R101 to R124 | Language features that Rattle lacks or refuses, among them what it does with `str`, slices and other types that have no size |
+| R101 to R127 | Language features that Rattle lacks or refuses, among them what it does with `str`, slices and other types that have no size |
 | R201 to R207 | Parts of `std` that Rattle's library lacks, or has with a difference |
 | R301 to R304 | Code that builds but runs differently |
-| R401 to R406 | Code that needs proof work, or can't get a verdict |
+| R401 to R407 | Code that needs proof work, or can't get a verdict |
 | R501 to R503 | Settings for the crate's Bazel rule |
 | R601 to R609 | `#![feature]`, things to review by hand, and notes |
 | R701 to R703 | Ports made with Rust Anything: what keeps the logic from being built alone, and the crates that rattleify stands in for |
 
 Every rule states one fact from Rattle's own documentation and links to it. The rules were read from [anthropics/rattle at commit `3237c14`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) (17 December 2026). Rattle will change, and this list has to follow it.
 
-56 of the 69 rules are also checked against the compiler itself. [`tests/rules`](tests/rules/README.md) has a crate of a few lines for each, builds it with Rattle, and compares what Rattle does with what the rule says: [the results](tests/rules/RESULTS.md). The other 13 need more than one small crate, so they rest on the documentation alone.
+60 of the 73 rules are also checked against the compiler itself. [`tests/rules`](tests/rules/README.md) has a crate of a few lines for each, builds it with Rattle, and compares what Rattle does with what the rule says: [the results](tests/rules/RESULTS.md). The other 13 need more than one small crate, so they rest on the documentation alone.
 
 The scan follows `mod` declarations from each target's root, as rustc does. It leaves out whatever a `cfg` erases on Rattle's only target, x86-64 Linux, so code for Windows, macOS or a `target_feature` isn't reported.
 
@@ -504,6 +506,47 @@ What that does and doesn't show:
 - **Only the logic ran under Rattle.** The bindings of these ports were never built by it, so none of them ran as a whole.
 - **These are small crates.** The logic of the largest has about 1,600 lines. The first build with proofs in a fresh checkout takes 8 to 13 minutes on GitHub's machines, mostly for the standard library, and each one after it takes seconds.
 
+### How much the scan predicted on three crates it had never seen
+
+The large crate above is where many rules came from, so it says little about the next crate. This run measured that. `num-traits` 0.2.19, `num-integer` 0.1.47 and `num-bigint` 0.4.6 are 49 files with 19,775 lines, built with their default features. The scan's report on the untouched crates was saved first. Then Rattle built them, round by round, with the same setup as above. None of their code is in this repository.
+
+| Crate | Lines | The scan said beforehand | Changed for Rattle | Rattle's result | Unit tests |
+|---|---|---|---|---|---|
+| `num-traits` | 7,815 | no blocker, 1 `unsafe` to prove | 3 files of 19: 3 lines in place of 39 | proved | 49 pass |
+| `num-integer` | 1,888 | no blocker | nothing | proved | 136 pass |
+| `num-bigint` | 10,072 | blocked: 2 kinds in 3 places, and 8 `unsafe` to prove | 6 files of 27: 2 lines in place of 164 | proved | 15 pass |
+
+It took 11 rounds. Rattle gave 18 errors over them. Three more iterator methods of the kind that it had just refused came out with those, since it reports one per impl at a time. That makes 21 places of 9 kinds:
+
+| Places | Kind | The scan beforehand |
+|---|---|---|
+| 3 | `core::arch` intrinsics and `asm!` | found, as R106 and R105 |
+| 2 | `unsafe { String::from_utf8_unchecked(..) }`, whose proof fails | found, as R401 |
+| 2 | `const ZERO: Self = Wrapping(T::ZERO)`: a constant that depends on a parameter | missed |
+| 3 | `F::from(2.0)`: a number with no suffix, where a bound could suggest its type | missed |
+| 2 | `for<'a> &'a T: RefNum<T>` on a function, whose statement a proved build can't check | missed |
+| 2 | `type Bytes = [u8]` in an impl | missed |
+| 2 | a written `clone_from` | missed |
+| 5 | an iterator's own `count`, `last` or `nth`, which owes a proof | missed: the scan had the rule, but the impls are inside a call of the crate's own macro |
+
+- **5 of the 21 places were predicted**, and 3 of the 9 kinds. Of the 12 places where Rattle refused to compile, 3. Of the 9 where a proof failed, 2.
+- **No blocker was false.** Everything that the scan called a blocker, Rattle refused.
+- **One warning wasn't needed.** An `unsafe { x.to_int_unchecked() }` in `num-traits` was proved as it stood. Of the other six `unsafe` findings, all in `num-bigint`, five were inside the code that came out for the intrinsics, and one is under a feature that wasn't built.
+- **One verdict was wrong.** `num-traits` had "no blocker", and Rattle refused it twice before it compiled.
+- **The changed crates still pass their own tests under rustc**: 200 unit tests, 292 integration tests and 242 doc tests, the same as before but for two unit tests that came out and four lines that called an impl which came out. Rattle itself ran the 200 unit tests.
+- **The result isn't a drop-in `num-bigint`**: its `FromBytes` impls and the `ConstZero` and `ConstOne` impls for `Wrapping<T>` are public, and came out.
+
+**What the scan learned from it.** The cause of each missed kind was pinned down with 155 crates of a few lines, each built with Rattle, and for the numbers with no suffix by reading the compiler's source. Out of that came:
+
+- **Four rules**: R125 (a constant that depends on a parameter), R126 (`str`, a slice or a `dyn` as an associated type), R127 (a number with no suffix that reaches a generic function under a bound which could suggest its type) and R407 (the `for<'a>` bound).
+- **R115 covers every method that Rattle's library has as `final`**, not only an iterator's: `clone_from`, `ne`, `lt`, `max`, `write_fmt` and the rest.
+- **The scan reads items inside a call of the crate's own macro**, as in `cfg_digit!(impl Iterator for .. {} impl Iterator for .. {})`.
+- **R401 leaves `to_int_unchecked` alone**, and R503 no longer counts a call inside an item that a constant's block holds.
+
+Each is checked against Rattle with crates of its own, 31 more cases. With them, the scan of the untouched crates has a finding at all 21 places. That is no second measurement: these rules were written from these very crates, as the fourteen above were from `clap_builder`. The number that says something about your crate is the 5 of 21.
+
+Two checks say that the new rules don't cry wolf. They find nothing in the 136 Rust files of Rattle's own dialect tests (7,573 lines), all of which Rattle builds. And they add nothing to the scan of the four `clap` crates, changed or not. One known excess: in `num-bigint` the scan now also reports the five iterator methods in the 32-bit halves of `cfg_digit!`, which Rattle never compiles on a 64-bit target.
+
 ## What rattleify can't see
 
 It reads syntax. It knows no types and runs no compiler, so **passing a scan doesn't mean the crate compiles in Rattle**. In particular:
@@ -515,7 +558,8 @@ It reads syntax. It knows no types and runs no compiler, so **passing a scan doe
 - **Which features a dependency gets.** Each dependency is scanned as any crate is, with its features left open. So what stands under a feature of a dependency doesn't count as a blocker, even if your crate turns that feature on.
 - **What a build script does when it runs.** Only its text and its build dependencies are read. A script that prints its lines for Cargo through a helper of its own can't be judged, and counts as a blocker.
 - **Function-like procedural macros.** `sqlx::query!(..)` looks like any `macro_rules!` call. Only derives and attributes are recognized.
-- **Code that a macro writes.** Arguments that parse as expressions are checked. Anything else in a macro is checked token by token, which finds less.
+- **Code that a macro writes.** Arguments that parse as expressions are checked, and so are whole items given to a macro that the crate itself defines. All of them are: a macro that keeps one item of two, by the target's word size say, gets findings for both. Anything else in a macro is checked token by token, which finds less.
+- **A dependency's traits.** R127 needs to know which traits have a blanket impl behind them and which functions are generic, and the scan knows that only for the crate's own. A crate that writes `F::from(2.0)` under `F: num_traits::Float` is refused by Rattle like `num-traits` itself, and the scan doesn't say so. `build` names the rule when Rattle's error comes.
 - **The standard library.** Only the gaps that Rattle's docs name are checked. Its library lacks other, rarer methods too.
 - **Names.** Some rules match a name, such as `.wait_timeout(..)`. A method of your own with that name is reported too. `OsStr`, `Path`, `CStr` and `Flatten` count as the library's only if the file imports them from it, or the path says so.
 - **Which target uses what.** A package's settings go to each of its rules, so a library can get a `crate_env` entry that only its binary reads.

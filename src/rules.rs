@@ -80,7 +80,6 @@ impl Rule {
 }
 
 const MISSING: &str = "rattle/docs/REFERENCE.md#what-is-missing";
-const OTHER_RULES: &str = "rattle/docs/REFERENCE.md#other-rules";
 const A_CRATE: &str = "rattle/docs/REFERENCE.md#a-crate";
 const DIALECT: &str = "rattle/tests/dialect/README.md";
 const FFI: &str = "rattle/compiler/backend/abi/ffi/README.md";
@@ -308,10 +307,10 @@ pub const RULES: &[Rule] = &[
     Rule {
         id: "R115",
         severity: Severity::Blocker,
-        title: "Iterator overrides a method that can't be overridden",
-        why: "An iterator can override only `size_hint`, `nth`, `nth_back`, `count` and `last`.",
-        fix: "Delete the override. The default body gives the same answer.",
-        doc: OTHER_RULES,
+        title: "Override of a method that the library has as `final`",
+        why: "Rattle's library has many provided methods as `final`, and an impl can't write its own: `clone_from`, `ne`, `lt`, `le`, `gt`, `ge`, `min`, `max`, `clamp`, `write_fmt`, `by_ref`, `hash_one`, a range's `contains`, and every method of an iterator but `next`, `size_hint`, `nth`, `nth_back`, `count` and `last`.",
+        fix: "Delete the override. The provided body gives the same answer. If `clone` called the impl's `clone_from`, move that body into a function of its own first.",
+        doc: "rattle/tests/dialect/README.md#limits",
     },
     Rule {
         id: "R116",
@@ -384,6 +383,30 @@ pub const RULES: &[Rule] = &[
         why: "A `?Sized` parameter is never `str` or a slice in Rattle, so a type of this crate with such a parameter can't be given one, as in `Wrap<str>`. The library's own pointers, such as `Box<str>` and `Cow<str>`, are written for it.",
         fix: "Hold a `Box<str>` or a `Box<[T]>` in the type and drop the parameter, or give it the pointer, as in `Wrap<Box<str>>`.",
         doc: "rattle/tests/dialect/README.md#what-has-no-size",
+    },
+    Rule {
+        id: "R125",
+        severity: Severity::Blocker,
+        title: "Constant that depends on a generic parameter",
+        why: "An associated constant can't depend on a parameter of its impl, or on `Self` in a trait's default, unless its value only forwards one: `const N: usize = T::N` and `const LEN: usize = N` are taken, `const ZERO: Self = Wrap(T::ZERO)`, `const MASK: usize = N - 1` and `const NONE: Option<T> = None` aren't. A `const { .. }` block that names a parameter is refused too.",
+        fix: "Make it a function, as in `fn zero() -> Self { Wrap(T::zero()) }`. If the constant is a trait's, the trait and its other impls change with it.",
+        doc: "rattle/tests/dialect/README.md#limits",
+    },
+    Rule {
+        id: "R126",
+        severity: Severity::Blocker,
+        title: "`str`, a slice or a `dyn` as an associated type",
+        why: "`str`, `[T]` and `dyn A` aren't types in Rattle, so an impl can't give one as an associated type, as in `type Bytes = [u8]` or `type Output = str` for `Index`. `Deref` alone may have `str` or a slice as its `Target`. A `type` item can't stand for `str` or a slice either.",
+        fix: "Give a sized type, such as `Vec<u8>`, `String`, `Box<str>` or an array, and change the methods that named the old one. Where the trait is another crate's and wants a slice, leave the impl out.",
+        doc: "rattle/tests/dialect/README.md#what-has-no-size",
+    },
+    Rule {
+        id: "R127",
+        severity: Severity::Blocker,
+        title: "Number with no suffix given to a generic function, where a bound could suggest its type",
+        why: "In `F::from(0.5)` Rust gives the number its default type, `f64`. Rattle refuses to let the default decide where a bound in scope could have suggested another type: that is so when the bounds reach, through a supertrait or an associated type's bound, a trait that has a type parameter and an impl for every type, as num-traits' `Float` reaches `NumOps`. It reports one such call of a function at a time. The scan sees this only where the crate itself declares the traits and the function; the same error at a call with no number in it has another cause, which rattleify doesn't know.",
+        fix: "Write the suffix that the default gives, as in `F::from(0.5f64)` or `F::from(2i32)`. Nothing else changes.",
+        doc: "rattle/tests/dialect/README.md#limits",
     },
     // ---- The standard library ----------------------------------------
     Rule {
@@ -523,6 +546,14 @@ pub const RULES: &[Rule] = &[
         why: "In Rattle `AsRef<Path>` is the trait `AsPath`, which has a member for proofs, `text`. An impl in a `.rs` file doesn't give it, so a proved build of the crate stops at the impl. A build without proofs works.",
         fix: "Leave the impl out and pass `Path::new(name.as_str())` where a path is wanted, or write the member in the crate's `specs/`.",
         doc: "rattle/library/std/README.md#io-files-and-the-process",
+    },
+    Rule {
+        id: "R407",
+        severity: Severity::Proof,
+        title: "`for<'a>` bound on a trait that has a `for<'r>` supertrait",
+        why: "A proved build stops at an item with a bound such as `for<'a> &'a T: RefNum<T>` if the trait itself has a supertrait under a `for<..>`: the compiler can't yet check the item's statement against its source. The item needn't use the bound. A build without proofs works.",
+        fix: "Write the bound with the traits that the item uses, as in `for<'a> &'a T: Mul<T, Output = T>`, which is proved. Or leave the item out of a proved build.",
+        doc: "rattle/docs/THREAT_MODEL_DETAILS.md",
     },
     // ---- Setup -----------------------------------------------------------
     Rule {
