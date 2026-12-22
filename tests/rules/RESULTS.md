@@ -2,7 +2,7 @@
 
 Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 
-297 checks agree and 0 differ.
+415 checks agree and 0 differ.
 
 ## Every check
 
@@ -39,8 +39,12 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R105 | `r105_asm` | plain build | refused | refused | yes |
 | R106 | `r106_core_arch` | scan | reports it | reports it | yes |
 | R106 | `r106_core_arch` | plain build | refused | refused | yes |
+| R106 | `r106_feature_test` | scan | reports it | reports it | yes |
+| R106 | `r106_feature_test` | plain build | refused | refused | yes |
 | R107 | `r107_include_bytes` | scan | reports it | reports it | yes |
 | R107 | `r107_include_bytes` | plain build | refused | refused | yes |
+| R107 | `r107_include` | scan | reports it | reports it | yes |
+| R107 | `r107_include` | plain build | refused | refused | yes |
 | R107 | `r107_include_str` | scan | doesn't report it | doesn't report it | yes |
 | R107 | `r107_include_str` | plain build | builds | builds | yes |
 | R108 | `r108_derive` | scan | reports it | reports it | yes |
@@ -49,6 +53,12 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R109 | `r109_attribute` | plain build | refused | refused | yes |
 | R110 | `r110_extern_system` | scan | reports it | reports it | yes |
 | R110 | `r110_extern_system` | plain build | refused | refused | yes |
+| R110 | `r110_no_abi` | scan | reports it | reports it | yes |
+| R110 | `r110_no_abi` | plain build | refused | refused | yes |
+| R110 | `r110_fn_type` | scan | reports it | reports it | yes |
+| R110 | `r110_fn_type` | plain build | refused | refused | yes |
+| R110 | `r110_block` | scan | reports it | reports it | yes |
+| R110 | `r110_block` | plain build | refused | refused | yes |
 | R110 | `r110_extern_c` | scan | doesn't report it | doesn't report it | yes |
 | R110 | `r110_extern_c` | plain build | builds | builds | yes |
 | R111 | `r111_extern_static` | scan | reports it | reports it | yes |
@@ -57,8 +67,12 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R112 | `r112_link` | plain build | refused | refused | yes |
 | R113 | `r113_global_allocator` | scan | reports it | reports it | yes |
 | R113 | `r113_global_allocator` | plain build | refused | refused | yes |
+| R113 | `r113_system` | scan | reports it | reports it | yes |
+| R113 | `r113_system` | plain build | refused | refused | yes |
 | R114 | `r114_read_volatile` | scan | reports it | reports it | yes |
 | R114 | `r114_read_volatile` | plain build | refused | refused | yes |
+| R114 | `r114_write_volatile` | scan | reports it | reports it | yes |
+| R114 | `r114_write_volatile` | plain build | refused | refused | yes |
 | R115 | `r115_iterator_fold` | scan | reports it | reports it | yes |
 | R115 | `r115_iterator_fold` | plain build | refused | refused | yes |
 | R115 | `r115_iterator_size_hint` | scan | doesn't report it | doesn't report it | yes |
@@ -171,8 +185,72 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R127 | `r127_suffix` | plain build | builds | builds | yes |
 | R127 | `r127_nothing_suggests` | scan | doesn't report it | doesn't report it | yes |
 | R127 | `r127_nothing_suggests` | plain build | builds | builds | yes |
+| R128 | `r128_pointer_to_slice` | scan | reports it | reports it | yes |
+| R128 | `r128_pointer_to_slice` | plain build | refused | refused | yes |
+| R128 | `r128_nonnull_dyn` | scan | reports it | reports it | yes |
+| R128 | `r128_nonnull_dyn` | plain build | refused | refused | yes |
+| R128 | `r128_phantom_slice` | scan | reports it | reports it | yes |
+| R128 | `r128_phantom_slice` | plain build | refused | refused | yes |
+| R128 | `r128_mutex_slice` | scan | reports it | reports it | yes |
+| R128 | `r128_mutex_slice` | plain build | refused | refused | yes |
+| R128 | `r128_ref_str` | scan | reports it | reports it | yes |
+| R128 | `r128_ref_str` | plain build | refused | refused | yes |
+| R128 | `r128_box_refcell_dyn` | scan | reports it | reports it | yes |
+| R128 | `r128_box_refcell_dyn` | plain build | refused | refused | yes |
+| R128 | `r128_mut_str` | scan | reports it | reports it | yes |
+| R128 | `r128_mut_str` | plain build | refused | refused | yes |
+| R128 | `r128_pin_box_slice` | scan | reports it | reports it | yes |
+| R128 | `r128_pin_box_slice` | plain build | refused | refused | yes |
+| R128 | `r128_sized` | scan | doesn't report it | doesn't report it | yes |
+| R128 | `r128_sized` | plain build | builds | builds | yes |
+| R129 | `r129_above_the_root` | scan | reports it | reports it | yes |
+| R129 | `r129_above_the_root` | plain build | refused | refused | yes |
+| R129 | `r129_out_and_in` | scan | reports it | reports it | yes |
+| R129 | `r129_out_and_in` | plain build | refused | refused | yes |
+| R129 | `r129_concat` | scan | reports it | reports it | yes |
+| R129 | `r129_concat` | plain build | refused | refused | yes |
+| R129 | `r129_from_a_macro` | scan | reports it | reports it | yes |
+| R129 | `r129_from_a_macro` | plain build | refused | refused | yes |
+| R129 | `r129_inside` | scan | doesn't report it | doesn't report it | yes |
+| R129 | `r129_inside` | plain build | builds | builds | yes |
+| R130 | `r130_number` | scan | reports it | reports it | yes |
+| R130 | `r130_number` | plain build | refused | refused | yes |
+| R130 | `r130_pointer` | scan | reports it | reports it | yes |
+| R130 | `r130_pointer` | plain build | refused | refused | yes |
+| R130 | `r130_fn_type` | scan | doesn't report it | doesn't report it | yes |
+| R130 | `r130_fn_type` | plain build | builds | builds | yes |
+| R131 | `r131_null` | scan | reports it | reports it | yes |
+| R131 | `r131_null` | plain build | refused | refused | yes |
+| R131 | `r131_typed` | scan | doesn't report it | doesn't report it | yes |
+| R131 | `r131_typed` | plain build | builds | builds | yes |
+| R132 | `r132_arc` | scan | reports it | reports it | yes |
+| R132 | `r132_arc` | plain build | refused | refused | yes |
+| R132 | `r132_trait_with_a_parameter` | scan | reports it | reports it | yes |
+| R132 | `r132_trait_with_a_parameter` | plain build | refused | refused | yes |
+| R132 | `r132_one_type` | scan | doesn't report it | doesn't report it | yes |
+| R132 | `r132_one_type` | plain build | builds | builds | yes |
+| R133 | `r133_new_unchecked` | scan | reports it | reports it | yes |
+| R133 | `r133_new_unchecked` | plain build | refused | refused | yes |
+| R133 | `r133_get_unchecked_mut` | scan | reports it | reports it | yes |
+| R133 | `r133_get_unchecked_mut` | plain build | refused | refused | yes |
+| R133 | `r133_map_unchecked_mut` | scan | reports it | reports it | yes |
+| R133 | `r133_map_unchecked_mut` | plain build | refused | refused | yes |
+| R133 | `r133_path` | scan | reports it | reports it | yes |
+| R133 | `r133_path` | plain build | refused | refused | yes |
+| R133 | `r133_as_pin_mut` | scan | reports it | reports it | yes |
+| R133 | `r133_as_pin_mut` | plain build | refused | refused | yes |
+| R133 | `r133_arc` | scan | reports it | reports it | yes |
+| R133 | `r133_arc` | plain build | refused | refused | yes |
+| R133 | `r133_safe` | scan | doesn't report it | doesn't report it | yes |
+| R133 | `r133_safe` | plain build | builds | builds | yes |
 | R201 | `r201_command` | scan | reports it | reports it | yes |
 | R201 | `r201_command` | plain build | refused | refused | yes |
+| R201 | `r201_stdio` | scan | reports it | reports it | yes |
+| R201 | `r201_stdio` | plain build | refused | refused | yes |
+| R201 | `r201_unix` | scan | reports it | reports it | yes |
+| R201 | `r201_unix` | plain build | refused | refused | yes |
+| R201 | `r201_exit` | scan | doesn't report it | doesn't report it | yes |
+| R201 | `r201_exit` | plain build | builds | builds | yes |
 | R202 | `r202_set_var` | scan | reports it | reports it | yes |
 | R202 | `r202_set_var` | plain build | refused | refused | yes |
 | R202 | `r202_read_var` | scan | doesn't report it | doesn't report it | yes |
@@ -184,6 +262,8 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R203 | `r203_wait` | plain build | builds | builds | yes |
 | R204 | `r204_new_cyclic` | scan | reports it | reports it | yes |
 | R204 | `r204_new_cyclic` | plain build | refused | refused | yes |
+| R204 | `r204_strong_count` | scan | reports it | reports it | yes |
+| R204 | `r204_strong_count` | plain build | refused | refused | yes |
 | R205 | `r205_ref_map` | scan | reports it | reports it | yes |
 | R205 | `r205_ref_map` | plain build | builds | builds | yes |
 | R205 | `r205_ref_map_dyn` | scan | reports it | reports it | yes |
@@ -203,6 +283,36 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R207 | `r207_from_bytes` | scan | doesn't report it | doesn't report it | yes |
 | R207 | `r207_from_bytes` | plain build | builds | builds | yes |
 | R207 | `r207_from_bytes` | proved build | builds | builds | yes |
+| R208 | `r208_slice_from_raw_parts` | scan | reports it | reports it | yes |
+| R208 | `r208_slice_from_raw_parts` | plain build | refused | refused | yes |
+| R208 | `r208_async_fn` | scan | reports it | reports it | yes |
+| R208 | `r208_async_fn` | plain build | refused | refused | yes |
+| R208 | `r208_panic_info` | scan | reports it | reports it | yes |
+| R208 | `r208_panic_info` | plain build | refused | refused | yes |
+| R208 | `r208_sleep_ms` | scan | reports it | reports it | yes |
+| R208 | `r208_sleep_ms` | plain build | refused | refused | yes |
+| R208 | `r208_atomic_init` | scan | reports it | reports it | yes |
+| R208 | `r208_atomic_init` | plain build | refused | refused | yes |
+| R208 | `r208_assert_matches` | scan | reports it | reports it | yes |
+| R208 | `r208_assert_matches` | plain build | refused | refused | yes |
+| R208 | `r208_there` | scan | doesn't report it | doesn't report it | yes |
+| R208 | `r208_there` | plain build | builds | builds | yes |
+| R209 | `r209_trim_left` | scan | reports it | reports it | yes |
+| R209 | `r209_trim_left` | plain build | refused | refused | yes |
+| R209 | `r209_compare_and_swap` | scan | reports it | reports it | yes |
+| R209 | `r209_compare_and_swap` | plain build | refused | refused | yes |
+| R209 | `r209_last_os_error` | scan | reports it | reports it | yes |
+| R209 | `r209_last_os_error` | plain build | refused | refused | yes |
+| R209 | `r209_leak` | scan | reports it | reports it | yes |
+| R209 | `r209_leak` | plain build | refused | refused | yes |
+| R209 | `r209_as_ptr_path` | scan | reports it | reports it | yes |
+| R209 | `r209_as_ptr_path` | plain build | refused | refused | yes |
+| R209 | `r209_new_uninit` | scan | reports it | reports it | yes |
+| R209 | `r209_new_uninit` | plain build | refused | refused | yes |
+| R209 | `r209_rem_euclid` | scan | reports it | reports it | yes |
+| R209 | `r209_rem_euclid` | plain build | refused | refused | yes |
+| R209 | `r209_there` | scan | doesn't report it | doesn't report it | yes |
+| R209 | `r209_there` | plain build | builds | builds | yes |
 | R301 | `r301_catch_unwind` | scan | reports it | reports it | yes |
 | R301 | `r301_catch_unwind` | plain build | builds | builds | yes |
 | R301 | `r301_catch_unwind` | run (plain) | The panic kills the process, so nothing is caught. | as the rule says | yes |
@@ -301,6 +411,14 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R609 | `r609_path_sized` | plain build | builds | builds | yes |
 | R609 | `r609_operator` | scan | doesn't report it | doesn't report it | yes |
 | R609 | `r609_operator` | plain build | builds | builds | yes |
+| R610 | `r610_to_owned` | scan | reports it | reports it | yes |
+| R610 | `r610_to_owned` | plain build | refused | refused | yes |
+| R610 | `r610_deref` | scan | reports it | reports it | yes |
+| R610 | `r610_deref` | plain build | refused | refused | yes |
+| R610 | `r610_sized` | scan | reports it | reports it | yes |
+| R610 | `r610_sized` | plain build | builds | builds | yes |
+| R610 | `r610_closure` | scan | doesn't report it | doesn't report it | yes |
+| R610 | `r610_closure` | plain build | builds | builds | yes |
 | R603 | `r603_no_std` | scan | reports it | reports it | yes |
 | R603 | `r603_no_std` | plain build | builds | builds | yes |
 | R604 | `r604_other_targets` | scan | reports it | reports it | yes |
@@ -318,14 +436,21 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 - `r104_repr_c_enum`, plain: `error: not supported yet: a `repr` other than a struct's `C`, `transparent` or `align`, or an enum's integer type of up to 64 bits`
 - `r105_asm`, plain: `error: nothing named `arch` is in scope`
 - `r106_core_arch`, plain: `error: nothing named `arch` is in scope`
+- `r106_feature_test`, plain: `error: no macro named `is_x86_feature_detected` is in scope`
 - `r107_include_bytes`, plain: `error: no macro named `include_bytes` is in scope`
+- `r107_include`, plain: `error: no macro named `include` is in scope`
 - `r108_derive`, plain: `error: nothing named `serde` is in scope`
 - `r109_attribute`, plain: `error: expected `]``
 - `r110_extern_system`, plain: `error: not supported yet: an `extern fn` whose ABI isn't "C"`
+- `r110_no_abi`, plain: `error: expected a string`
+- `r110_fn_type`, plain: `error: not supported yet: an `extern fn` whose ABI isn't "C"`
+- `r110_block`, plain: `error: not supported yet: ABIs other than "C", "Rattle" and "Rust"`
 - `r111_extern_static`, plain: `error: not supported yet: statics in `extern` blocks`
 - `r112_link`, plain: `error: unknown attribute`
 - `r113_global_allocator`, plain: `error: nothing named `GlobalAlloc` is in scope`
+- `r113_system`, plain: `error: nothing named `System` is in scope`
 - `r114_read_volatile`, plain: `error: nothing named `read_volatile` is in scope`
+- `r114_write_volatile`, plain: `error: `*mut u32` has no method `write_volatile` in scope`
 - `r115_iterator_fold`, plain: `error: delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own`
 - `r115_clone_from`, plain: `error: delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own`
 - `r115_partial_eq_ne`, plain: `error: delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own`
@@ -363,13 +488,52 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 - `r127_number`, plain: `error: types that a generic bound suggests but doesn't force aren't supported yet`
 - `r127_trait_default`, plain: `error: types that a generic bound suggests but doesn't force aren't supported yet`
 - `r127_from_bound`, plain: `error: types that a generic bound suggests but doesn't force aren't supported yet`
+- `r128_pointer_to_slice`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r128_nonnull_dyn`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r128_phantom_slice`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r128_mutex_slice`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r128_ref_str`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r128_box_refcell_dyn`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r128_mut_str`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r128_pin_box_slice`, plain: `error: no bound in scope and no impl shows what this type needs`
+- `r129_above_the_root`, plain: `error: `include_str!` needs a UTF-8 file inside the folder of the crate's root, and can't get its path from a macro`
+- `r129_out_and_in`, plain: `error: `include_str!` needs a UTF-8 file inside the folder of the crate's root, and can't get its path from a macro`
+- `r129_concat`, plain: `error: `include_str!` needs a UTF-8 file inside the folder of the crate's root, and can't get its path from a macro`
+- `r129_from_a_macro`, plain: `error: `include_str!` needs a UTF-8 file inside the folder of the crate's root, and can't get its path from a macro`
+- `r130_number`, plain: `error: expected `usize`, found `{closure}``
+- `r130_pointer`, plain: `error: expected `*const ()`, found `fn() -> ()``
+- `r131_null`, plain: `error: this needs a type annotation`
+- `r132_arc`, plain: `error: this impl applies to some of the same types as `r132_arc::impl-Handler-for-F``
+- `r132_trait_with_a_parameter`, plain: `error: this impl applies to some of the same types as `r132_trait_with_a_parameter::impl-Handler-A-for-F``
+- `r133_new_unchecked`, plain: `error: this type or trait has no member `new_unchecked``
+- `r133_get_unchecked_mut`, plain: `error: calls of this method on a pinned pointer aren't supported yet`
+- `r133_map_unchecked_mut`, plain: `error: calls of this method on a pinned pointer aren't supported yet`
+- `r133_path`, plain: `error: this type or trait has no member `set``
+- `r133_as_pin_mut`, plain: `error: `&pin mut Option<u32>` has no method `as_pin_mut` in scope`
+- `r133_arc`, plain: `error: no bound in scope and no impl shows what this type needs`
 - `r201_command`, plain: `error: nothing named `Command` is in scope`
+- `r201_stdio`, plain: `error: nothing named `Stdio` is in scope`
+- `r201_unix`, plain: `error: nothing named `process` is in scope`
 - `r202_set_var`, plain: `error: nothing named `set_var` is in scope`
 - `r204_new_cyclic`, plain: `error: this type or trait has no member `new_cyclic``
+- `r204_strong_count`, plain: `error: this type or trait has no member `decrement_strong_count``
 - `r205_ref_map_dyn`, plain: `error: this type or trait has no member `map``
 - `r206_flatten`, plain: `error: these generic arguments don't fit`
 - `r207_from_encoded_bytes`, plain: `error: this type or trait has no member `from_encoded_bytes_unchecked``
 - `r207_into_boxed_os_str`, plain: `error: `OsString` has no method `into_boxed_os_str` in scope`
+- `r208_slice_from_raw_parts`, plain: `error: nothing named `slice_from_raw_parts` is in scope`
+- `r208_async_fn`, plain: `error: nothing named `AsyncFn` is in scope`
+- `r208_panic_info`, plain: `error: nothing named `PanicInfo` is in scope`
+- `r208_sleep_ms`, plain: `error: nothing named `sleep_ms` is in scope`
+- `r208_atomic_init`, plain: `error: nothing named `ATOMIC_USIZE_INIT` is in scope`
+- `r208_assert_matches`, plain: `error: no macro named `assert_matches` is in scope`
+- `r209_trim_left`, plain: `error: `&str` has no method `trim_left` in scope`
+- `r209_compare_and_swap`, plain: `error: `&Atomic<u32>` has no method `compare_and_swap` in scope`
+- `r209_last_os_error`, plain: `error: this type or trait has no member `last_os_error``
+- `r209_leak`, plain: `error: this type or trait has no member `leak``
+- `r209_as_ptr_path`, plain: `error: this type or trait has no member `as_ptr``
+- `r209_new_uninit`, plain: `error: this type or trait has no member `new_uninit``
+- `r209_rem_euclid`, plain: `error: `i32` has no method `wrapping_rem_euclid` in scope`
 - `r401_unsafe`, proved: `error: no rule proves this statement: this makes or follows a raw pointer`
 - `r402_foreign`, proved: `error: a proved function uses `r402_foreign::abs`, which is foreign and unsafe`
 - `r404_iterator_count`, proved: `error: `impl-Iterator-for-Down-count` has goals that proofs/ doesn't answer`
@@ -386,3 +550,5 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 - `r608_held`, plain: `error: a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter`
 - `r608_own_trait`, plain: `error: a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter`
 - `r609_path`, plain: `error: a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter`
+- `r610_to_owned`, plain: `error: `{closure}` doesn't implement `FnOnce<(&str,), Output = String>``
+- `r610_deref`, plain: `error: `{closure}` doesn't implement `FnOnce<(&String,), Output = &str>``

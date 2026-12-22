@@ -45,7 +45,7 @@ Each finding has `rule`, `severity`, `message`, and where it applies `file`, `li
 
 The other severities are `behavior` (builds, but runs differently than under rustc), `proof` (needs proof work before it can be called safe), `setup` (a setting for the Bazel rule), `review` (a person has to look) and `info`. They don't stop a build. Report them, and change code for them only if the user asks.
 
-A `review` finding can still be where a build stops. rattleify knows no types, so R607 (`as_deref`), R608 (a `?Sized` parameter) and R609 (a path to a trait's method) list every place that Rattle could refuse, and only some of them are refused. Don't change those ahead of a build. When `rattleify build` names one of these rules under an error, that place is one to change.
+A `review` finding can still be where a build stops. rattleify knows no types, so R607 (`as_deref`), R608 (a `?Sized` parameter), R609 (a path to a trait's method) and R610 (`.map(ToOwned::to_owned)` and its like) list every place that Rattle could refuse, and only some of them are refused. Don't change those ahead of a build. When `rattleify build` names one of these rules under an error, that place is one to change.
 
 A scan with no blocker doesn't mean that the crate compiles. On three crates that the rules weren't written from, the scan named 5 of the 21 places where Rattle then stopped. Every blocker that it named was real. So fix what the scan lists, and expect the build to show more. Never tell the user that a crate is ready for Rattle from a scan alone.
 

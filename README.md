@@ -111,18 +111,18 @@ rattleify scan . --deps
 ```
 
 ```text
-Dependencies that a build for x86-64 Linux needs: 32 crates
-  BLOCKED            9
-  NEEDS WORK         23
+Dependencies that a build for x86-64 Linux needs: 33 crates
+  BLOCKED            17
+  NEEDS WORK         16
   NO KNOWN BLOCKERS  0
-
-  hashbrown 0.17.2  BLOCKED  (needed by rattleify > toml > indexmap)
-    R115  Iterator overrides a method that can't be overridden  (24 places)
-          src/map.rs:2318:8  `fn fold` in an `impl Iterator`
-    in ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.17.2
+  ...
+  itoa 1.0.19  BLOCKED  (needed by rattleify > serde_json)
+    R128  `str`, a slice or a `dyn` where Rattle needs a type with a size  (2 places)
+          src/lib.rs:252:53  `*const [MaybeUninit<u8>]`
+    in ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/itoa-1.0.19
   ...
   Need work, with no blocker found
-    anstream 1.0.1, anstyle 1.0.15, clap 4.6.10, itoa 1.0.19, ...
+    anstyle 1.0.15, anstyle-query 1.1.6, clap 4.6.10, colorchoice 1.0.6, ...
 ```
 
 - **It asks Cargo.** `cargo metadata` gives the crates that Cargo resolves for x86-64 Linux, so `--deps` needs Cargo, and Cargo downloads the ones that it doesn't have yet.
@@ -150,17 +150,19 @@ For code that isn't Rust, the skill sends the agent to [Rust Anything's own skil
 | Rules | About |
 |---|---|
 | R001 to R014 | The package: procedural macro crates, build scripts, dependencies, edition, features, targets |
-| R101 to R127 | Language features that Rattle lacks or refuses, among them what it does with `str`, slices and other types that have no size |
-| R201 to R207 | Parts of `std` that Rattle's library lacks, or has with a difference |
+| R101 to R133 | Language features that Rattle lacks or refuses, among them what it does with `str`, slices and other types that have no size |
+| R201 to R209 | Parts of `std` that Rattle's library lacks, or has with a difference |
 | R301 to R304 | Code that builds but runs differently |
 | R401 to R407 | Code that needs proof work, or can't get a verdict |
 | R501 to R503 | Settings for the crate's Bazel rule |
-| R601 to R609 | `#![feature]`, things to review by hand, and notes |
+| R601 to R610 | `#![feature]`, things to review by hand, and notes |
 | R701 to R703 | Ports made with Rust Anything: what keeps the logic from being built alone, and the crates that rattleify stands in for |
 
 Every rule states one fact from Rattle's own documentation and links to it. The rules were read from [anthropics/rattle at commit `3237c14`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) (17 December 2026). Rattle will change, and this list has to follow it.
 
-60 of the 73 rules are also checked against the compiler itself. [`tests/rules`](tests/rules/README.md) has a crate of a few lines for each, builds it with Rattle, and compares what Rattle does with what the rule says: [the results](tests/rules/RESULTS.md). The other 13 need more than one small crate, so they rest on the documentation alone.
+69 of the 82 rules are also checked against the compiler itself. [`tests/rules`](tests/rules/README.md) has a crate of a few lines for each, builds it with Rattle, and compares what Rattle does with what the rule says: [the results](tests/rules/RESULTS.md). The other 13 need more than one small crate, so they rest on the documentation alone.
+
+What Rattle's library lacks was asked of the compiler too. A crate that imports about 900 stable names of `std` showed which ones Rattle doesn't have, and some 6,000 pairs of a type and a method were tried the same way. The names are in R113, R114, R201 and R208, and the methods that only one kind of type has are in R209.
 
 The scan follows `mod` declarations from each target's root, as rustc does. It leaves out whatever a `cfg` erases on Rattle's only target, x86-64 Linux, so code for Windows, macOS or a `target_feature` isn't reported.
 
@@ -551,16 +553,16 @@ Two checks say that the new rules don't cry wolf. They find nothing in the 136 R
 
 It reads syntax. It knows no types and runs no compiler, so **passing a scan doesn't mean the crate compiles in Rattle**. In particular:
 
-- **Rattle's finer limits.** The Rust dialect's README lists about a hundred cases that depend on types, such as some moves out of a `Box` and some trait lookups. None of them is checked.
+- **Rattle's finer limits.** The Rust dialect's README has [a list of 101 cases](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/dialect/README.md#limits) that Rattle refuses. 17 of them have a rule here, some for a part of the case. Most of the others depend on types or on borrows, such as some moves out of a `Box` and some trait lookups, and a few are so rare that no rule looks for them.
 - **Method lookup.** Rattle can pick another method than rustc does, with no warning. Only a build shows that.
-- **What only a type checker sees.** In [the large crate](#what-rattle-made-of-a-large-crate) these were a borrow that Rattle keeps shorter than rustc does, a call that two traits could answer, and bounds such as `T: Any` or `T: 'static` that Rattle wants written out. The rules about `as_deref`, `?Sized` parameters and paths to a trait's method are for review for the same reason: they list every place that could be refused, and some of those build.
+- **What only a type checker sees.** In [the large crate](#what-rattle-made-of-a-large-crate) these were a borrow that Rattle keeps shorter than rustc does, a call that two traits could answer, and bounds such as `T: Any` or `T: 'static` that Rattle wants written out. The rules about `as_deref`, `?Sized` parameters, paths to a trait's method and `.map(ToOwned::to_owned)` are for review for the same reason: they list every place that could be refused, and some of those build.
 - **Dependencies, without `--deps`.** A dependency is then sorted by a built-in list of well-known crates. A crate that isn't on the list counts as plain, even if it uses a procedural macro or calls C. `--deps` scans its source instead.
 - **Which features a dependency gets.** Each dependency is scanned as any crate is, with its features left open. So what stands under a feature of a dependency doesn't count as a blocker, even if your crate turns that feature on.
 - **What a build script does when it runs.** Only its text and its build dependencies are read. A script that prints its lines for Cargo through a helper of its own can't be judged, and counts as a blocker.
 - **Function-like procedural macros.** `sqlx::query!(..)` looks like any `macro_rules!` call. Only derives and attributes are recognized.
 - **Code that a macro writes.** Arguments that parse as expressions are checked, and so are whole items given to a macro that the crate itself defines. All of them are: a macro that keeps one item of two, by the target's word size say, gets findings for both. Anything else in a macro is checked token by token, which finds less.
 - **A dependency's traits.** R127 needs to know which traits have a blanket impl behind them and which functions are generic, and the scan knows that only for the crate's own. A crate that writes `F::from(2.0)` under `F: num_traits::Float` is refused by Rattle like `num-traits` itself, and the scan doesn't say so. `build` names the rule when Rattle's error comes.
-- **The standard library.** Only the gaps that Rattle's docs name are checked. Its library lacks other, rarer methods too.
+- **Methods that are missing on one type alone.** Rattle's `Box<str>` has no `leak`, its `io::Error` no `get_ref` and its `NonNull` no `offset`, while other types have methods by those names. The scan can't see the type, so it doesn't report them.
 - **Names.** Some rules match a name, such as `.wait_timeout(..)`. A method of your own with that name is reported too. `OsStr`, `Path`, `CStr` and `Flatten` count as the library's only if the file imports them from it, or the path says so.
 - **Which target uses what.** A package's settings go to each of its rules, so a library can get a `crate_env` entry that only its binary reads.
 - **How a port's logic reaches its bindings, beyond paths.** The split follows paths that start with `crate::` or `super::`. A macro that `src/lib.rs` defines above `mod port;` is in reach of the logic without one, and isn't seen.

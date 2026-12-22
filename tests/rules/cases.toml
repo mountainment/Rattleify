@@ -245,6 +245,16 @@ pub fn zero() -> __m128i {
 '''
 
 [[case]]
+name = "r106_feature_test"
+rule = "R106"
+plain = "refused"
+src = '''
+pub fn wide() -> bool {
+    is_x86_feature_detected!("avx2")
+}
+'''
+
+[[case]]
 name = "r107_include_bytes"
 rule = "R107"
 plain = "refused"
@@ -254,10 +264,19 @@ pub static DATA: &[u8] = include_bytes!("data.bin");
 '''
 
 [[case]]
+name = "r107_include"
+rule = "R107"
+plain = "refused"
+files = { "src/table.in" = "[1, 2, 3]" }
+src = '''
+pub const TABLE: [u8; 3] = include!("table.in");
+'''
+
+[[case]]
 name = "r107_include_str"
 rule = "R107"
 control = true
-note = "The rule names only `include_bytes!`, so `include_str!` should work."
+note = "The rule names `include!` and `include_bytes!`, so `include_str!` should work."
 plain = "builds"
 files = { "src/data.txt" = "abc" }
 src = '''
@@ -293,6 +312,40 @@ plain = "refused"
 src = '''
 pub extern "system" fn add(a: i32, b: i32) -> i32 {
     a.wrapping_add(b)
+}
+'''
+
+[[case]]
+name = "r110_no_abi"
+rule = "R110"
+plain = "refused"
+src = '''
+pub extern fn add(a: i32, b: i32) -> i32 {
+    a.wrapping_add(b)
+}
+'''
+
+[[case]]
+name = "r110_fn_type"
+rule = "R110"
+plain = "refused"
+src = '''
+pub fn run(callback: extern "C-unwind" fn(i32) -> i32) -> i32 {
+    callback(1)
+}
+'''
+
+[[case]]
+name = "r110_block"
+rule = "R110"
+plain = "refused"
+src = '''
+unsafe extern "sysv64" {
+    fn abs(x: i32) -> i32;
+}
+
+pub fn size(x: i32) -> i32 {
+    unsafe { abs(x) }
 }
 '''
 
@@ -361,12 +414,33 @@ static GLOBAL: Plain = Plain;
 '''
 
 [[case]]
+name = "r113_system"
+rule = "R113"
+note = "The names alone, with no `#[global_allocator]`."
+plain = "refused"
+src = '''
+use std::alloc::System;
+
+pub const ALLOCATOR: System = System;
+'''
+
+[[case]]
 name = "r114_read_volatile"
 rule = "R114"
 plain = "refused"
 src = '''
 pub fn peek(value: &u32) -> u32 {
     unsafe { std::ptr::read_volatile(value) }
+}
+'''
+
+[[case]]
+name = "r114_write_volatile"
+rule = "R114"
+plain = "refused"
+src = '''
+pub fn poke(value: *mut u32) {
+    unsafe { value.write_volatile(1) }
 }
 '''
 
@@ -1671,6 +1745,451 @@ pub fn of_default<F: From<f64> + Cast>() -> Option<F> {
 }
 '''
 
+[[case]]
+name = "r128_pointer_to_slice"
+rule = "R128"
+note = "anstyle-parse, indexmap and itoa each cast to such a pointer."
+plain = "refused"
+src = '''
+pub struct Bytes(pub *const [u8]);
+'''
+
+[[case]]
+name = "r128_nonnull_dyn"
+rule = "R128"
+plain = "refused"
+src = '''
+use std::ptr::NonNull;
+
+pub struct Task(pub NonNull<dyn Fn()>);
+'''
+
+[[case]]
+name = "r128_phantom_slice"
+rule = "R128"
+plain = "refused"
+src = '''
+use std::marker::PhantomData;
+
+pub struct Of<T>(pub PhantomData<[T]>);
+'''
+
+[[case]]
+name = "r128_mutex_slice"
+rule = "R128"
+plain = "refused"
+src = '''
+use std::sync::{Arc, Mutex};
+
+pub fn size(shared: &Arc<Mutex<[u8]>>) -> usize {
+    shared.lock().unwrap().len()
+}
+'''
+
+[[case]]
+name = "r128_ref_str"
+rule = "R128"
+plain = "refused"
+src = '''
+use std::cell::{Ref, RefCell};
+
+pub fn name(cell: &RefCell<String>) -> Ref<'_, str> {
+    Ref::map(cell.borrow(), |name| name.as_str())
+}
+'''
+
+[[case]]
+name = "r128_box_refcell_dyn"
+rule = "R128"
+plain = "refused"
+src = '''
+use std::cell::RefCell;
+
+pub fn run(shared: Box<RefCell<dyn Fn() -> u32>>) -> u32 {
+    shared.borrow()()
+}
+'''
+
+[[case]]
+name = "r128_mut_str"
+rule = "R128"
+plain = "refused"
+src = '''
+pub fn shout(text: &mut str) {
+    text.make_ascii_uppercase();
+}
+'''
+
+[[case]]
+name = "r128_pin_box_slice"
+rule = "R128"
+plain = "refused"
+src = '''
+use std::pin::Pin;
+
+pub struct Fixed(pub Pin<Box<[u8]>>);
+'''
+
+[[case]]
+name = "r128_sized"
+rule = "R128"
+control = true
+note = "What the rule says to write, and a `dyn` in a `RefCell` behind an `Rc`."
+plain = "builds"
+src = '''
+use std::cell::RefCell;
+use std::marker::PhantomData;
+use std::pin::Pin;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+
+pub struct Bytes(pub *const u8, pub usize);
+
+pub struct Of<'a, T>(pub PhantomData<&'a [T]>, pub PhantomData<Box<dyn Fn() -> T>>);
+
+pub struct Fixed(pub Pin<Box<dyn Fn()>>);
+
+pub fn size(shared: &Arc<Mutex<Vec<u8>>>) -> usize {
+    shared.lock().unwrap().len()
+}
+
+pub fn run(shared: Rc<RefCell<dyn Fn() -> u32>>, boxed: Box<RefCell<Box<dyn Fn() -> u32>>>) -> u32 {
+    shared.borrow()().wrapping_add(boxed.borrow()())
+}
+
+pub fn shout(text: &mut String, bytes: &mut [u8]) {
+    text.make_ascii_uppercase();
+    bytes.make_ascii_uppercase();
+}
+'''
+
+[[case]]
+name = "r129_above_the_root"
+rule = "R129"
+plain = "refused"
+files = { "README.md" = "# A crate\n" }
+src = '''
+pub const README: &str = include_str!("../README.md");
+'''
+
+[[case]]
+name = "r129_out_and_in"
+rule = "R129"
+note = "The file is inside, but the path leaves the folder on its way there."
+plain = "refused"
+files = { "src/text.txt" = "text\n" }
+src = '''
+pub const TEXT: &str = include_str!("../src/text.txt");
+'''
+
+[[case]]
+name = "r129_concat"
+rule = "R129"
+plain = "refused"
+files = { "src/text.txt" = "text\n" }
+src = '''
+pub const TEXT: &str = include_str!(concat!("text", ".txt"));
+'''
+
+[[case]]
+name = "r129_from_a_macro"
+rule = "R129"
+plain = "refused"
+files = { "src/text.txt" = "text\n" }
+src = '''
+macro_rules! text {
+    ($name:ident, $path:literal) => {
+        pub const $name: &str = include_str!($path);
+    };
+}
+
+text!(TEXT, "text.txt");
+'''
+
+[[case]]
+name = "r129_inside"
+rule = "R129"
+control = true
+note = "A `#[doc = ..]` may include what lies outside, and a module may go up as far as the root."
+plain = "builds"
+files = { "README.md" = "# A crate\n", "src/text.txt" = "text\n", "src/below/mod.rs" = "pub const TEXT: &str = include_str!(\"../text.txt\");\n" }
+src = '''
+#![doc = include_str!("../README.md")]
+
+pub mod below;
+
+macro_rules! text {
+    ($name:ident, $text:expr) => {
+        pub const $name: &str = $text;
+    };
+}
+
+text!(TEXT, include_str!("text.txt"));
+'''
+
+[[case]]
+name = "r130_number"
+rule = "R130"
+plain = "refused"
+src = '''
+pub fn handler() {}
+
+pub fn address() -> usize {
+    handler as usize
+}
+'''
+
+[[case]]
+name = "r130_pointer"
+rule = "R130"
+plain = "refused"
+src = '''
+pub fn handler() {}
+
+pub fn address() -> *const () {
+    handler as fn() as *const ()
+}
+'''
+
+[[case]]
+name = "r130_fn_type"
+rule = "R130"
+control = true
+plain = "builds"
+src = '''
+pub fn handler() {}
+
+pub fn is_handler(callback: fn()) -> bool {
+    std::ptr::fn_addr_eq(callback, handler as fn())
+}
+'''
+
+[[case]]
+name = "r131_null"
+rule = "R131"
+plain = "refused"
+src = '''
+pub fn nothing() -> *mut u8 {
+    std::ptr::null_mut() as *mut u8
+}
+'''
+
+[[case]]
+name = "r131_typed"
+rule = "R131"
+control = true
+plain = "builds"
+src = '''
+pub fn nothing() -> *mut u8 {
+    std::ptr::null_mut()
+}
+
+pub fn cast() -> *mut u8 {
+    std::ptr::null_mut::<u16>() as *mut u8
+}
+'''
+
+[[case]]
+name = "r132_arc"
+rule = "R132"
+plain = "refused"
+src = '''
+use std::sync::Arc;
+
+pub trait Handler {
+    fn run(&self);
+}
+
+impl<F: Fn()> Handler for F {
+    fn run(&self) {
+        self()
+    }
+}
+
+impl<T: Handler> Handler for Arc<T> {
+    fn run(&self) {
+        (**self).run()
+    }
+}
+'''
+
+[[case]]
+name = "r132_trait_with_a_parameter"
+rule = "R132"
+plain = "refused"
+src = '''
+use std::rc::Rc;
+
+pub trait Handler<A> {
+    fn run(&self, given: A);
+}
+
+impl<A, F> Handler<A> for F
+where
+    F: Fn(A),
+{
+    fn run(&self, given: A) {
+        self(given)
+    }
+}
+
+impl<A, T: Handler<A>> Handler<A> for Rc<T> {
+    fn run(&self, given: A) {
+        (**self).run(given)
+    }
+}
+'''
+
+[[case]]
+name = "r132_one_type"
+rule = "R132"
+control = true
+plain = "builds"
+src = '''
+use std::sync::Arc;
+
+pub trait Handler {
+    fn run(&self);
+}
+
+pub struct Router;
+
+impl<F: Fn()> Handler for F {
+    fn run(&self) {
+        self()
+    }
+}
+
+impl Handler for Router {
+    fn run(&self) {}
+}
+
+impl Handler for Arc<Router> {
+    fn run(&self) {
+        (**self).run()
+    }
+}
+
+impl Handler for Arc<dyn Handler> {
+    fn run(&self) {
+        (**self).run()
+    }
+}
+
+impl Handler for Box<dyn Handler> {
+    fn run(&self) {
+        (**self).run()
+    }
+}
+'''
+
+[[case]]
+name = "r133_new_unchecked"
+rule = "R133"
+plain = "refused"
+src = '''
+use std::pin::Pin;
+
+pub fn pinned(value: &mut u32) -> Pin<&mut u32> {
+    unsafe { Pin::new_unchecked(value) }
+}
+'''
+
+[[case]]
+name = "r133_get_unchecked_mut"
+rule = "R133"
+plain = "refused"
+src = '''
+use std::pin::Pin;
+
+pub fn inside(value: Pin<&mut u32>) -> &mut u32 {
+    unsafe { value.get_unchecked_mut() }
+}
+'''
+
+[[case]]
+name = "r133_map_unchecked_mut"
+rule = "R133"
+plain = "refused"
+src = '''
+use std::pin::Pin;
+
+pub struct Outer {
+    pub inner: u32,
+}
+
+pub fn inner(outer: Pin<&mut Outer>) -> Pin<&mut u32> {
+    unsafe { outer.map_unchecked_mut(|outer| &mut outer.inner) }
+}
+'''
+
+[[case]]
+name = "r133_path"
+rule = "R133"
+plain = "refused"
+src = '''
+use std::pin::Pin;
+
+pub fn clear(mut value: Pin<&mut u32>) {
+    Pin::set(&mut value, 0);
+}
+'''
+
+[[case]]
+name = "r133_as_pin_mut"
+rule = "R133"
+plain = "refused"
+src = '''
+use std::pin::Pin;
+
+pub fn has(value: Pin<&mut Option<u32>>) -> bool {
+    value.as_pin_mut().is_some()
+}
+'''
+
+[[case]]
+name = "r133_arc"
+rule = "R133"
+plain = "refused"
+src = '''
+use std::pin::Pin;
+use std::sync::Arc;
+
+pub struct Shared(pub Pin<Arc<u32>>);
+'''
+
+[[case]]
+name = "r133_safe"
+rule = "R133"
+control = true
+note = "A future that polls another, with `get_mut` alone."
+plain = "builds"
+src = '''
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll};
+
+pub struct Outer {
+    pub inner: Pin<Box<dyn Future<Output = u32>>>,
+    pub polls: u32,
+}
+
+impl Future for Outer {
+    type Output = u32;
+
+    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<u32> {
+        let this = self.get_mut();
+        this.polls = this.polls.wrapping_add(1);
+        this.inner.as_mut().poll(context)
+    }
+}
+
+pub fn clear(value: &mut u32) {
+    let mut pinned = Pin::new(value);
+    pinned.as_mut().set(0);
+}
+'''
+
 # ---- The library ----------------------------------------------------------
 
 [[case]]
@@ -1682,6 +2201,46 @@ use std::process::Command;
 
 pub fn ran() -> bool {
     Command::new("true").status().is_ok()
+}
+'''
+
+[[case]]
+name = "r201_stdio"
+rule = "R201"
+plain = "refused"
+src = '''
+use std::process::Stdio;
+
+pub fn silent() -> Stdio {
+    Stdio::null()
+}
+'''
+
+[[case]]
+name = "r201_unix"
+rule = "R201"
+plain = "refused"
+src = '''
+pub fn parent() -> u32 {
+    std::os::unix::process::parent_id()
+}
+'''
+
+[[case]]
+name = "r201_exit"
+rule = "R201"
+control = true
+note = "The part of `std::process` that is there."
+plain = "builds"
+src = '''
+use std::process::{self, ExitCode};
+
+pub fn end(good: bool) -> ExitCode {
+    if !good {
+        process::exit(3);
+    }
+    println!("{}", process::id());
+    ExitCode::SUCCESS
 }
 '''
 
@@ -1759,6 +2318,20 @@ pub struct Node {
 
 pub fn node() -> Rc<Node> {
     Rc::new_cyclic(|me| Node { me: me.clone() })
+}
+'''
+
+[[case]]
+name = "r204_strong_count"
+rule = "R204"
+plain = "refused"
+src = '''
+use std::sync::Arc;
+
+/// # Safety
+/// `value` has to come from `Arc::into_raw`.
+pub unsafe fn release(value: *const u32) {
+    unsafe { Arc::decrement_strong_count(value) }
 }
 '''
 
@@ -1908,6 +2481,240 @@ use std::os::unix::ffi::OsStrExt;
 
 pub fn tail(text: &OsStr) -> &OsStr {
     OsStr::from_bytes(&text.as_bytes()[1..])
+}
+'''
+
+[[case]]
+name = "r208_slice_from_raw_parts"
+rule = "R208"
+plain = "refused"
+src = '''
+use std::ptr;
+
+pub fn is_there(start: *const u8) -> bool {
+    !ptr::slice_from_raw_parts(start, 1).is_null()
+}
+'''
+
+[[case]]
+name = "r208_async_fn"
+rule = "R208"
+plain = "refused"
+src = '''
+pub async fn twice<F: AsyncFn(u32) -> u32>(function: F) -> u32 {
+    function(function(1).await).await
+}
+'''
+
+[[case]]
+name = "r208_panic_info"
+rule = "R208"
+plain = "refused"
+src = '''
+use std::panic::PanicInfo;
+
+pub fn placed(info: &PanicInfo<'_>) -> bool {
+    info.location().is_some()
+}
+'''
+
+[[case]]
+name = "r208_sleep_ms"
+rule = "R208"
+plain = "refused"
+src = '''
+use std::thread;
+
+#[allow(deprecated)]
+pub fn wait() {
+    thread::sleep_ms(1);
+}
+'''
+
+[[case]]
+name = "r208_atomic_init"
+rule = "R208"
+plain = "refused"
+src = '''
+#[allow(deprecated)]
+use std::sync::atomic::{ATOMIC_USIZE_INIT, AtomicUsize};
+
+#[allow(deprecated)]
+pub static COUNT: AtomicUsize = ATOMIC_USIZE_INIT;
+'''
+
+[[case]]
+name = "r208_assert_matches"
+rule = "R208"
+plain = "refused"
+src = '''
+pub fn check(value: Option<u32>) {
+    std::assert_matches!(value, Some(_));
+}
+'''
+
+[[case]]
+name = "r208_there"
+rule = "R208"
+control = true
+note = "What the rule says to write in place of each."
+plain = "builds"
+src = '''
+use std::convert::Infallible;
+use std::future::Future;
+use std::mem::MaybeUninit;
+use std::panic::PanicHookInfo;
+use std::sync::Once;
+use std::sync::atomic::AtomicUsize;
+use std::time::Duration;
+use std::{hint, io, os, thread};
+
+pub static COUNT: AtomicUsize = AtomicUsize::new(0);
+pub static START: Once = Once::new();
+
+pub async fn twice<F: Fn(u32) -> G, G: Future<Output = u32>>(function: F) -> u32 {
+    function(function(1).await).await
+}
+
+pub fn placed(info: &PanicHookInfo<'_>) -> bool {
+    info.location().is_some()
+}
+
+pub fn wait() {
+    hint::spin_loop();
+    thread::sleep(Duration::from_millis(1));
+}
+
+pub fn link(from: &str, to: &str) -> io::Result<()> {
+    os::unix::fs::symlink(from, to)
+}
+
+pub fn never(error: Infallible) -> u32 {
+    match error {}
+}
+
+pub fn check(value: Option<u32>) {
+    assert!(matches!(value, Some(_)));
+}
+
+pub fn later() -> u32 {
+    let mut value = MaybeUninit::<u32>::uninit();
+    value.write(1);
+    unsafe { value.assume_init() }
+}
+
+/// # Safety
+/// `start` has to point to `size` bytes.
+pub unsafe fn first(start: *const u8, size: usize) -> Option<u8> {
+    unsafe { std::slice::from_raw_parts(start, size) }.first().copied()
+}
+'''
+
+[[case]]
+name = "r209_trim_left"
+rule = "R209"
+plain = "refused"
+src = '''
+#[allow(deprecated)]
+pub fn start(text: &str) -> &str {
+    text.trim_left()
+}
+'''
+
+[[case]]
+name = "r209_compare_and_swap"
+rule = "R209"
+plain = "refused"
+src = '''
+use std::sync::atomic::{AtomicU32, Ordering};
+
+#[allow(deprecated)]
+pub fn take(slot: &AtomicU32) -> bool {
+    slot.compare_and_swap(0, 1, Ordering::AcqRel) == 0
+}
+'''
+
+[[case]]
+name = "r209_last_os_error"
+rule = "R209"
+plain = "refused"
+src = '''
+use std::io;
+
+pub fn code() -> Option<i32> {
+    io::Error::last_os_error().raw_os_error()
+}
+'''
+
+[[case]]
+name = "r209_leak"
+rule = "R209"
+plain = "refused"
+src = '''
+pub fn forever(list: Vec<u8>) -> &'static mut [u8] {
+    Box::leak(list.into_boxed_slice())
+}
+'''
+
+[[case]]
+name = "r209_as_ptr_path"
+rule = "R209"
+plain = "refused"
+src = '''
+pub fn start(list: &Vec<u8>) -> *const u8 {
+    Vec::as_ptr(list)
+}
+'''
+
+[[case]]
+name = "r209_new_uninit"
+rule = "R209"
+plain = "refused"
+src = '''
+use std::sync::Arc;
+
+pub fn empty() -> usize {
+    Arc::strong_count(&Arc::<u32>::new_uninit())
+}
+'''
+
+[[case]]
+name = "r209_rem_euclid"
+rule = "R209"
+plain = "refused"
+src = '''
+pub fn turn(angle: i32) -> i32 {
+    angle.wrapping_rem_euclid(360)
+}
+'''
+
+[[case]]
+name = "r209_there"
+rule = "R209"
+control = true
+note = "What the rule says to write in place of each."
+plain = "builds"
+src = '''
+use std::sync::atomic::{AtomicU32, Ordering};
+
+pub fn middle(text: &str) -> &str {
+    text.trim_start().trim_end()
+}
+
+pub fn take(slot: &AtomicU32) -> bool {
+    slot.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire).is_ok()
+}
+
+pub fn forever(list: Vec<u8>, text: String) -> (&'static mut [u8], &'static str) {
+    (Vec::leak(list), text.leak())
+}
+
+pub fn start(list: &Vec<u8>) -> usize {
+    list.as_ptr().addr()
+}
+
+pub fn turn(angle: i32) -> i32 {
+    angle.rem_euclid(360)
 }
 '''
 
@@ -2683,6 +3490,58 @@ impl PartialEq<Name> for &str {
 
 pub fn same(left: &str, right: &str) -> bool {
     left == right
+}
+'''
+
+[[case]]
+name = "r610_to_owned"
+rule = "R610"
+plain = "refused"
+src = '''
+pub fn owned(text: Option<&str>) -> Option<String> {
+    text.map(ToOwned::to_owned)
+}
+'''
+
+[[case]]
+name = "r610_deref"
+rule = "R610"
+plain = "refused"
+src = '''
+use std::ops::Deref;
+
+pub fn text(text: Option<&String>) -> Option<&str> {
+    text.map(Deref::deref)
+}
+'''
+
+[[case]]
+name = "r610_sized"
+rule = "R610"
+note = "The same function for a type with a size. rattleify can't tell, and lists it."
+plain = "builds"
+src = '''
+pub fn owned(texts: &[String]) -> Vec<String> {
+    texts.iter().map(ToOwned::to_owned).collect()
+}
+'''
+
+[[case]]
+name = "r610_closure"
+rule = "R610"
+control = true
+plain = "builds"
+src = '''
+pub fn owned(text: Option<&str>) -> Option<String> {
+    text.map(|text| text.to_owned())
+}
+
+pub fn named(text: Option<&str>) -> Option<String> {
+    text.map(str::to_owned)
+}
+
+pub fn text(text: Option<&String>) -> Option<&str> {
+    text.map(String::as_str)
 }
 '''
 

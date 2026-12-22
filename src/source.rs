@@ -158,6 +158,8 @@ struct Loaded {
     root: usize,
     /// The modules from that root down to this file.
     module: Vec<String>,
+    /// How many folders it lies below the root's own, if it is inside that.
+    depth: Option<usize>,
     lines: usize,
 }
 
@@ -230,9 +232,15 @@ fn scan_from(crate_dir: &Path, starts: &[Start], roots: usize) -> Scan {
         macros: HashSet::new(),
         stats: Stats::default(),
         root: 0,
+        root_folder: None,
     };
     for start in starts {
         loader.root = start.root;
+        // The root above a port's module is one that `init` writes, somewhere else.
+        loader.root_folder = match start.module.is_empty() {
+            true => start.path.parent().map(Path::to_path_buf),
+            false => None,
+        };
         // A root's modules lie beside it, and a module's in a folder of its name.
         let owns_folder = start.module.is_empty();
         loader.load(
@@ -287,6 +295,9 @@ fn scan_from(crate_dir: &Path, starts: &[Start], roots: usize) -> Scan {
             params: Vec::new(),
             frames: Vec::new(),
             foreign: foreign_names(&loaded.file),
+            imported: Imported::of(&loaded.file),
+            functions_here: FreeFunctions::of(&loaded.file),
+            depth: loaded.depth,
         };
         checker.visit_file(&loaded.file);
         scan.tests[loaded.root] += checker.tests;
@@ -319,6 +330,8 @@ struct Loader<'a> {
     stats: Stats,
     /// The root that is being loaded.
     root: usize,
+    /// The folder that the root is in, if the root is a file of the crate.
+    root_folder: Option<PathBuf>,
 }
 
 impl Loader<'_> {
@@ -362,12 +375,23 @@ impl Loader<'_> {
             folder.join(path.file_stem().unwrap_or_default())
         };
         self.modules(&file.items, path, &children, &scope, &module);
+        let depth = self
+            .root_folder
+            .as_ref()
+            .and_then(|root| folder.strip_prefix(root).ok())
+            .filter(|below| {
+                below
+                    .components()
+                    .all(|part| matches!(part, std::path::Component::Normal(_)))
+            })
+            .map(|below| below.components().count());
         self.loaded.push(Loaded {
             shown,
             file,
             scope,
             root: self.root,
             module,
+            depth,
             lines,
         });
     }
@@ -577,6 +601,11 @@ struct Checker<'a> {
     /// The traits that this file imports from another crate under a name that a trait of
     /// the library has, such as `Write`.
     foreign: HashSet<String>,
+    imported: Imported,
+    /// The names of this file's free functions that nothing else in it has.
+    functions_here: HashSet<String>,
+    /// How many folders the file lies below the crate root's, if it is inside that.
+    depth: Option<usize>,
 }
 
 /// What an item around the code being checked declares: a function, an impl or a trait.
@@ -770,14 +799,7 @@ impl Checker<'_> {
         }
         let name = &signature.ident;
         if let Some(abi) = &signature.abi {
-            let abi_name = abi
-                .name
-                .as_ref()
-                .map(|name| name.value())
-                .unwrap_or_else(|| "C".to_string());
-            if abi_name == "system" {
-                self.report("R110", format!("`extern \"system\" fn {name}`"), abi.span());
-            }
+            self.abi(abi, &format!(" fn {name}"));
             if has(&flat, "no_mangle") || has(&flat, "export_name") {
                 self.report("R403", format!("`fn {name}` is exported"), name.span());
             }
@@ -794,6 +816,16 @@ impl Checker<'_> {
         }
     }
 
+    /// Checks the ABI of a function, a `fn` type or a block. `of` is what follows it.
+    fn abi(&mut self, abi: &syn::Abi, of: &str) {
+        let message = match &abi.name {
+            Some(name) if name.value() == "C" => return,
+            Some(name) => format!("`extern \"{}\"{of}`", name.value()),
+            None => format!("`extern{of}`"),
+        };
+        self.report("R110", message, abi.span());
+    }
+
     fn foreign_block(&mut self, block: &syn::ItemForeignMod) {
         let abi = block
             .abi
@@ -801,8 +833,9 @@ impl Checker<'_> {
             .as_ref()
             .map(|name| name.value())
             .unwrap_or_else(|| "C".to_string());
-        if abi == "system" {
-            self.report("R110", "`extern \"system\"` block", block.abi.span());
+        // A block can say `"Rust"`, which a function can't.
+        if abi != "Rust" {
+            self.abi(&block.abi, " { .. }");
         }
         if has(&flatten(&block.attrs), "link") {
             // The attribute's own line, which is where Rattle puts its error.
@@ -1112,7 +1145,10 @@ impl Checker<'_> {
             Item::Enum(node) => self.data_type(&node.attrs, true),
             Item::ForeignMod(node) => self.foreign_block(node),
             Item::Fn(node) => self.function(&node.attrs, &node.sig),
-            Item::Impl(node) => self.implementation(node),
+            Item::Impl(node) => {
+                self.implementation(node);
+                self.impl_beside_closures(node);
+            }
             Item::Trait(node) => self.attribute_macros(&flatten(&node.attrs)),
             Item::Mod(node) => self.attribute_macros(&flatten(&node.attrs)),
             Item::Type(node) => {
@@ -1154,6 +1190,10 @@ impl Checker<'_> {
                             _ => "R106",
                         };
                         self.report(rule, format!("`use {text}`"), span);
+                    } else if matches!(segments[0].as_str(), "std" | "core" | "alloc")
+                        && let Some(rule) = missing_name(&segments[1..])
+                    {
+                        self.report(rule, format!("`use {text}`"), span);
                     } else if has_pair(&segments, "process", "Command") {
                         self.report("R201", format!("`use {text}`"), span);
                     }
@@ -1187,7 +1227,7 @@ impl Checker<'_> {
         } else if matches!(last, "set_var" | "remove_var") && (count == 1 || before_last == "env") {
             self.report("R202", format!("`{text}`"), span);
         } else if (last == "new_cyclic" && matches!(before_last, "Rc" | "Arc"))
-            || last == "increment_strong_count"
+            || matches!(last, "increment_strong_count" | "decrement_strong_count")
         {
             self.report("R204", format!("`{text}`"), span);
         } else if last == "map" && before_last == "Ref" {
@@ -1205,14 +1245,27 @@ impl Checker<'_> {
             self.report("R303", format!("`{text}`"), span);
         } else if last == "set_hook" && (count == 1 || before_last == "panic") {
             self.report("R304", format!("`{text}`"), span);
-        } else if last == "read_volatile" {
+        } else if matches!(last, "read_volatile" | "write_volatile") {
             self.report("R114", format!("`{text}`"), span);
+        } else if let Some(rule) = self
+            .in_library(&segments)
+            .and_then(|below| missing_name(&below))
+        {
+            self.report(rule, format!("`{text}`"), span);
+        } else if count >= 2
+            && self.is_library_type(&segments[..count - 1])
+            && let Some(rule) = missing_function(before_last, last)
+        {
+            self.report(rule, format!("`{text}`"), span);
         }
 
         // What the library has in another shape, lacks, or hasn't proved.
         let Some(segment) = path.segments.last() else {
             return;
         };
+        if self.is_library_type(&segments) {
+            self.held(last, segment);
+        }
         if matches!(last, "Box" | "Rc" | "Arc")
             && let Some((inner, Sizeless::OsStr | Sizeless::CStr)) =
                 self.sizeless_arguments(segment).into_iter().next()
@@ -1263,6 +1316,171 @@ impl Checker<'_> {
         {
             self.type_identity(path, &text);
         }
+    }
+
+    /// A path's place below `std`, if it starts there or at a module that this file
+    /// imports from there. A name imported by itself is reported where it is imported.
+    fn in_library(&self, segments: &[String]) -> Option<Vec<String>> {
+        let (first, rest) = segments.split_first()?;
+        if rest.is_empty() {
+            return None;
+        }
+        if let Some(from) = self.imported.library.get(first) {
+            return Some(from.iter().chain(rest).cloned().collect());
+        }
+        matches!(first.as_str(), "std" | "core" | "alloc").then(|| rest.to_vec())
+    }
+
+    /// Whether a path to a type can only mean the library's type of that name: it goes
+    /// through the library, or nothing in the crate or this file gives the name to another.
+    fn is_library_type(&self, segments: &[String]) -> bool {
+        match segments {
+            [] => false,
+            [name] => {
+                !self.imported.elsewhere.contains(name) && !self.declared.types.contains(name)
+            }
+            _ => self.in_library(segments).is_some(),
+        }
+    }
+
+    /// Checks what one of the library's own types is given: a cell, a lock, a pointer.
+    fn held(&mut self, name: &str, segment: &syn::PathSegment) {
+        for (inner, kind) in self.sizeless_arguments(segment) {
+            let refused = match name {
+                "NonNull" | "PhantomData" | "Cell" | "UnsafeCell" | "ManuallyDrop" => true,
+                "BufReader" | "BufWriter" => kind == Sizeless::Dyn,
+                "RefCell" | "Mutex" | "RwLock" | "Ref" | "RefMut" | "MutexGuard"
+                | "RwLockReadGuard" | "RwLockWriteGuard" => kind != Sizeless::Dyn,
+                "Weak" => kind.is_library(),
+                _ => false,
+            };
+            if refused {
+                self.report("R128", format!("`{name}<{}>`", shown(inner)), inner.span());
+            }
+        }
+        let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+            return;
+        };
+        let Some(inner) = arguments.args.iter().find_map(|argument| match argument {
+            syn::GenericArgument::Type(ty) => Some(ty),
+            _ => None,
+        }) else {
+            return;
+        };
+        if name == "Box" && self.is_lock_of_dyn(inner) {
+            self.report("R128", format!("`Box<{}>`", shown(inner)), inner.span());
+        }
+        if name == "Pin"
+            && let syn::Type::Path(pointer) = inner
+            && let Some(last) = pointer.path.segments.last()
+        {
+            match last.ident.to_string().as_str() {
+                "Rc" | "Arc" => {
+                    self.report("R133", format!("`Pin<{}>`", shown(inner)), inner.span());
+                }
+                "Box" => {
+                    let to = self.sizeless_arguments(last).into_iter().next();
+                    if to.is_some_and(|(_, kind)| kind != Sizeless::Dyn) {
+                        self.report("R128", format!("`Pin<{}>`", shown(inner)), inner.span());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// A `RefCell`, a `Mutex` or an `RwLock` of a `dyn`. Rattle has these for an `Rc`, an
+    /// `Arc` and a shared reference only.
+    fn is_lock_of_dyn(&self, ty: &syn::Type) -> bool {
+        let syn::Type::Path(path) = ty else {
+            return false;
+        };
+        let segments: Vec<String> = path
+            .path
+            .segments
+            .iter()
+            .map(|segment| segment.ident.to_string())
+            .collect();
+        path.path.segments.last().is_some_and(|last| {
+            matches!(
+                last.ident.to_string().as_str(),
+                "RefCell" | "Mutex" | "RwLock"
+            ) && self.is_library_type(&segments)
+                && matches!(
+                    self.sizeless_arguments(last).first(),
+                    Some((_, Sizeless::Dyn))
+                )
+        })
+    }
+
+    /// Checks an impl for every `Rc<T>` or `Arc<T>`, of a trait that has one for every
+    /// closure.
+    fn impl_beside_closures(&mut self, node: &syn::ItemImpl) {
+        if let Some((of, _)) = &node.trait_
+            && let Some(of) = of.segments.last()
+            && self.declared.closure_impls.contains(&of.ident.to_string())
+            && takes_only_params(of, &node.generics)
+            && let syn::Type::Path(own) = &*node.self_ty
+            && let Some(own) = own.path.segments.last()
+            && matches!(own.ident.to_string().as_str(), "Rc" | "Arc")
+            && type_arguments(own) == 1
+            && takes_only_params(own, &node.generics)
+        {
+            self.report(
+                "R132",
+                format!(
+                    "`impl {} for {}`, beside an impl for every closure",
+                    of.ident,
+                    shown(&node.self_ty)
+                ),
+                node.self_ty.span(),
+            );
+        }
+    }
+
+    /// Checks the arguments of a call for a trait's method that is given as a function, as
+    /// in `.map(ToOwned::to_owned)`.
+    fn functions_given(&mut self, arguments: &Punctuated<Expr, Token![,]>) {
+        for argument in arguments {
+            if let Expr::Path(path) = peeled(argument)
+                && path.qself.is_none()
+                && let [.., of, method] = &path.path.segments.iter().collect::<Vec<_>>()[..]
+                && of.arguments.is_none()
+                && TEXT_METHODS
+                    .iter()
+                    .any(|(a, b)| of.ident == *a && method.ident == *b)
+                && !self.declared.traits.contains_key(&of.ident.to_string())
+            {
+                let message = format!(
+                    "`{}` as a function, if a `&str` or a slice goes through it",
+                    shown(path)
+                );
+                self.report("R610", message, path.span());
+            }
+        }
+    }
+
+    /// Whether an expression names one of the crate's functions, and nothing else that has
+    /// the name in this file.
+    fn names_function(&self, expr: &Expr) -> bool {
+        let Expr::Path(path) = peeled(expr) else {
+            return false;
+        };
+        let Some(last) = path.path.segments.last() else {
+            return false;
+        };
+        let name = last.ident.to_string();
+        if path.path.segments.len() == 1 {
+            return self.functions_here.contains(&name);
+        }
+        // Through modules alone: `Opcode::add` can be a variant of an enum.
+        let lowercase = |name: &str| name.starts_with(|c: char| c.is_lowercase());
+        self.declared.methods.contains(&name)
+            && path
+                .path
+                .segments
+                .iter()
+                .all(|segment| lowercase(&segment.ident.to_string()))
     }
 
     /// Checks what is inside an item that declares type parameters, or inside a function.
@@ -1438,11 +1656,42 @@ impl Checker<'_> {
         }
     }
 
+    /// Checks the path that an `include_str!` gets. In a macro's rules it is read from the
+    /// file that calls the macro, so `in_rules` leaves out where it points.
+    fn included_text(&mut self, span: Span, tokens: &TokenStream, in_rules: bool) {
+        let parser = Punctuated::<Expr, Token![,]>::parse_terminated;
+        let path = syn::parse::Parser::parse2(parser, tokens.clone())
+            .ok()
+            .and_then(|arguments| arguments.first().and_then(string_literal));
+        let Some(path) = path else {
+            let message = format!("`include_str!({})`", cfg::tidy(&tokens.to_string()));
+            return self.report("R129", message, span);
+        };
+        let Some(depth) = self.depth.filter(|_| !in_rules) else {
+            return;
+        };
+        // Rattle looks at the path as it is written: one that leaves the folder and
+        // comes back is refused too.
+        let mut left = Some(depth);
+        for part in path.split('/') {
+            left = match part {
+                "" | "." => left,
+                ".." => left.and_then(|left| left.checked_sub(1)),
+                _ => left.map(|left| left + 1),
+            };
+        }
+        if left.is_none() || path.starts_with('/') {
+            self.report("R129", format!("`include_str!(\"{path}\")`"), span);
+        }
+    }
+
     /// Checks a macro call by its name. `tokens` are its arguments.
-    fn macro_call(&mut self, name: &str, span: Span, tokens: &TokenStream) {
+    fn macro_call(&mut self, name: &str, span: Span, tokens: &TokenStream, in_rules: bool) {
         match name {
             "asm" | "global_asm" | "naked_asm" => self.report("R105", format!("`{name}!`"), span),
-            "include_bytes" => self.report("R107", "`include_bytes!`", span),
+            "include" | "include_bytes" => self.report("R107", format!("`{name}!`"), span),
+            "include_str" => self.included_text(span, tokens, in_rules),
+            "is_x86_feature_detected" => self.report("R106", format!("`{name}!`"), span),
             "thread_local" => {
                 self.needs_const_eval = true;
                 self.report("R502", "`thread_local!`", span);
@@ -1501,13 +1750,16 @@ impl Checker<'_> {
                     if punct.as_char() == '!'
                         && let (Some(name), Some(TokenTree::Group(group))) = (name, trees.peek())
                     {
-                        self.macro_call(&name.to_string(), name.span(), &group.stream());
+                        self.macro_call(&name.to_string(), name.span(), &group.stream(), true);
                     }
                 }
                 TokenTree::Group(group) => {
                     previous = None;
                     after_tick = false;
-                    self.tokens(group.stream());
+                    // The scan reads no attribute, and a `#[doc = ..]` may include any text.
+                    if !is_doc(&group) {
+                        self.tokens(group.stream());
+                    }
                 }
                 TokenTree::Literal(_) => {
                     previous = None;
@@ -1516,6 +1768,54 @@ impl Checker<'_> {
             }
         }
     }
+}
+
+/// Whether these are the brackets of a `#[doc = ..]`.
+fn is_doc(group: &proc_macro2::Group) -> bool {
+    let mut inside = group.stream().into_iter();
+    group.delimiter() == proc_macro2::Delimiter::Bracket
+        && matches!(inside.next(), Some(TokenTree::Ident(name)) if name == "doc")
+        && matches!(inside.next(), Some(TokenTree::Punct(is)) if is.as_char() == '=')
+}
+
+/// Whether every type that a path's last segment is given is a parameter, as in
+/// `Handler<A>` or `Rc<T>`. It is so too if there are none.
+fn takes_only_params(segment: &syn::PathSegment, generics: &syn::Generics) -> bool {
+    let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+        return segment.arguments.is_none();
+    };
+    arguments.args.iter().all(|argument| match argument {
+        syn::GenericArgument::Type(syn::Type::Path(ty)) => ty
+            .path
+            .get_ident()
+            .is_some_and(|name| generics.type_params().any(|param| param.ident == *name)),
+        syn::GenericArgument::Lifetime(_) => true,
+        _ => false,
+    })
+}
+
+/// Whether some bounds say that a type is a closure.
+fn is_closure_bound<'a>(bounds: impl IntoIterator<Item = &'a syn::TypeParamBound>) -> bool {
+    bound_names(bounds).any(|name| matches!(name.as_str(), "Fn" | "FnMut" | "FnOnce"))
+}
+
+fn is_primitive(name: &str) -> bool {
+    matches!(
+        name,
+        "str"
+            | "u8"
+            | "u16"
+            | "u32"
+            | "u64"
+            | "u128"
+            | "usize"
+            | "i8"
+            | "i16"
+            | "i32"
+            | "i64"
+            | "i128"
+            | "isize"
+    )
 }
 
 /// A type that has no size.
@@ -1598,6 +1898,8 @@ fn shown(code: &impl ToTokens) -> String {
         .replace(" ,", ",")
         .replace("( ", "(")
         .replace(" )", ")")
+        .replace("* const ", "*const ")
+        .replace("* mut ", "*mut ")
 }
 
 /// Whether an `unsafe` block is only a call of `to_int_unchecked` on a name. Rattle
@@ -1704,6 +2006,296 @@ const FINAL_METHODS: &[(&str, &[&str])] = &[
     ("ToOwned", &["clone_into"]),
 ];
 
+/// The stable names of `std` that Rattle's library lacks, by module, each with its rule.
+/// They come from a crate that imports every stable name, and Rattle refuses each.
+const MISSING_NAMES: &[(&str, &str, &[&str])] = &[
+    ("R113", "alloc", &["GlobalAlloc", "System"]),
+    ("R114", "ptr", &["read_volatile", "write_volatile"]),
+    (
+        "R201",
+        "process",
+        &[
+            "Child",
+            "ChildStderr",
+            "ChildStdin",
+            "ChildStdout",
+            "Command",
+            "CommandArgs",
+            "CommandEnvs",
+            "ExitStatus",
+            "Output",
+            "Stdio",
+        ],
+    ),
+    ("R201", "os::unix", &["process"]),
+    // The macro, right below `std`.
+    ("R208", "", &["assert_matches"]),
+    ("R208", "fs", &["soft_link"]),
+    ("R208", "hash", &["SipHasher"]),
+    ("R208", "mem", &["uninitialized"]),
+    ("R208", "ops", &["AsyncFn", "AsyncFnMut", "AsyncFnOnce"]),
+    ("R208", "os::linux", &["raw"]),
+    ("R208", "os::unix", &["raw", "thread"]),
+    ("R208", "os::unix::fs", &["chroot"]),
+    ("R208", "panic", &["PanicInfo"]),
+    ("R208", "path", &["Prefix"]),
+    ("R208", "primitive", &["str"]),
+    (
+        "R208",
+        "ptr",
+        &[
+            "slice_from_raw_parts",
+            "slice_from_raw_parts_mut",
+            "with_exposed_provenance",
+            "with_exposed_provenance_mut",
+        ],
+    ),
+    (
+        "R208",
+        "str",
+        &[
+            "LinesAny",
+            "from_boxed_utf8_unchecked",
+            "from_utf8_mut",
+            "from_utf8_unchecked_mut",
+        ],
+    ),
+    ("R208", "string", &["ParseError"]),
+    ("R208", "sync", &["ONCE_INIT", "OnceState"]),
+    (
+        "R208",
+        "sync::atomic",
+        &[
+            "ATOMIC_BOOL_INIT",
+            "ATOMIC_ISIZE_INIT",
+            "ATOMIC_USIZE_INIT",
+            "spin_loop_hint",
+        ],
+    ),
+    ("R208", "thread", &["sleep_ms"]),
+];
+
+/// The rule about a path below `std`, if it starts with a name that Rattle lacks.
+fn missing_name(below: &[String]) -> Option<&'static str> {
+    (0..below.len()).find_map(|at| {
+        let module = below[..at].join("::");
+        MISSING_NAMES
+            .iter()
+            .find(|(_, of, names)| *of == module && names.contains(&below[at].as_str()))
+            .map(|(rule, _, _)| *rule)
+    })
+}
+
+/// The rule about a function of one of the library's types that Rattle's lacks.
+fn missing_function(of: &str, name: &str) -> Option<&'static str> {
+    let atomic = of.starts_with("Atomic");
+    match (of, name) {
+        ("Rc" | "Arc", "pin") => Some("R133"),
+        (
+            "Pin",
+            "as_deref_mut"
+            | "as_mut"
+            | "as_ref"
+            | "get_mut"
+            | "get_ref"
+            | "get_unchecked_mut"
+            | "into_inner"
+            | "into_inner_unchecked"
+            | "into_ref"
+            | "map_unchecked"
+            | "map_unchecked_mut"
+            | "new_unchecked"
+            | "set"
+            | "static_mut"
+            | "static_ref",
+        )
+        | ("Option", "as_pin_mut" | "as_pin_ref") => Some("R133"),
+        ("Rc" | "Arc", "new_uninit" | "new_zeroed")
+        | ("Box" | "Rc" | "Arc", "new_uninit_slice" | "new_zeroed_slice")
+        | ("Weak", "into_raw" | "from_raw")
+        | ("Vec", "as_ptr" | "as_mut_ptr")
+        | ("String", "from_raw_parts")
+        | ("Ref", "map_split")
+        | ("RefMut", "filter_map")
+        | ("UnsafeCell", "from_mut")
+        | ("Error", "last_os_error") => Some("R209"),
+        (_, "from_ptr" | "from_mut") if atomic => Some("R209"),
+        _ if is_primitive(of) && MISSING_METHODS.contains(&name) => Some("R209"),
+        _ => None,
+    }
+}
+
+/// The library's methods that Rattle's lacks on every type that has them, and that have
+/// a name which nothing else is likely to have.
+const MISSING_METHODS: &[&str] = &[
+    "as_array_of_cells",
+    "as_chunks_unchecked",
+    "byte_offset_from",
+    "byte_offset_from_unsigned",
+    "compare_and_swap",
+    "expose_provenance",
+    "get_disjoint_unchecked_mut",
+    "next_if_map",
+    "overflowing_div_euclid",
+    "overflowing_rem_euclid",
+    "sign_minus",
+    "strip_circumfix",
+    "subslice_range",
+    "trim_left",
+    "trim_left_matches",
+    "trim_right",
+    "trim_right_matches",
+    "try_borrow_unguarded",
+    "wrapping_byte_add",
+    "wrapping_byte_offset",
+    "wrapping_byte_sub",
+    "wrapping_div_euclid",
+    "wrapping_rem_euclid",
+];
+
+/// The methods of traits that Rattle doesn't take as a function if a `&str` or a slice
+/// goes in or comes out.
+const TEXT_METHODS: &[(&str, &str)] = &[
+    ("AsMut", "as_mut"),
+    ("AsRef", "as_ref"),
+    ("Borrow", "borrow"),
+    ("Deref", "deref"),
+    ("DerefMut", "deref_mut"),
+    ("ToOwned", "to_owned"),
+];
+
+/// What a file's `use` items bring in, by the name that the file gives it.
+#[derive(Default)]
+struct Imported {
+    /// From the library, each with its path below `std`, `core` or `alloc`.
+    library: HashMap<String, Vec<String>>,
+    /// From anywhere else, the crate itself included.
+    elsewhere: HashSet<String>,
+    /// Something in the file is about the library's `Pin`.
+    pin: bool,
+}
+
+impl Imported {
+    fn of(file: &syn::File) -> Imported {
+        let mut imported = Imported::default();
+        imported.visit_file(file);
+        imported
+    }
+
+    fn add(&mut self, tree: &UseTree, prefix: &mut Vec<String>) {
+        let (name, alias) = match tree {
+            UseTree::Path(path) => {
+                prefix.push(path.ident.to_string());
+                self.add(&path.tree, prefix);
+                prefix.pop();
+                return;
+            }
+            UseTree::Group(group) => {
+                for tree in &group.items {
+                    self.add(tree, prefix);
+                }
+                return;
+            }
+            UseTree::Glob(_) => return,
+            UseTree::Name(name) => (&name.ident, &name.ident),
+            UseTree::Rename(rename) => (&rename.ident, &rename.rename),
+        };
+        let mut path = prefix.clone();
+        // `std::ptr::{self}` is `std::ptr`.
+        if name != "self" {
+            path.push(name.to_string());
+        }
+        let alias = match alias == "self" {
+            true => path.last().cloned().unwrap_or_default(),
+            false => alias.to_string(),
+        };
+        match path.split_first() {
+            Some((first, below)) if matches!(first.as_str(), "std" | "core" | "alloc") => {
+                if !below.is_empty() {
+                    self.library.insert(alias, below.to_vec());
+                }
+            }
+            _ => {
+                self.elsewhere.insert(alias);
+            }
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for Imported {
+    fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
+        self.add(&node.tree, &mut Vec::new());
+        visit::visit_item_use(self, node);
+    }
+
+    fn visit_ident(&mut self, name: &'ast Ident) {
+        self.pin |= name == "Pin";
+    }
+}
+
+/// The names of a file's free functions, and every other name that its code gives.
+#[derive(Default)]
+struct FreeFunctions {
+    functions: HashSet<String>,
+    others: HashSet<String>,
+}
+
+impl FreeFunctions {
+    /// The functions whose name means nothing else in the file.
+    fn of(file: &syn::File) -> HashSet<String> {
+        let mut names = FreeFunctions::default();
+        names.visit_file(file);
+        let others = names.others;
+        names.functions.retain(|name| !others.contains(name));
+        names.functions
+    }
+}
+
+impl<'ast> Visit<'ast> for FreeFunctions {
+    fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
+        self.functions.insert(node.sig.ident.to_string());
+        visit::visit_item_fn(self, node);
+    }
+
+    fn visit_foreign_item_fn(&mut self, node: &'ast syn::ForeignItemFn) {
+        self.functions.insert(node.sig.ident.to_string());
+        visit::visit_foreign_item_fn(self, node);
+    }
+
+    fn visit_pat_ident(&mut self, node: &'ast syn::PatIdent) {
+        self.others.insert(node.ident.to_string());
+        visit::visit_pat_ident(self, node);
+    }
+
+    fn visit_item_const(&mut self, node: &'ast syn::ItemConst) {
+        self.others.insert(node.ident.to_string());
+        visit::visit_item_const(self, node);
+    }
+
+    fn visit_item_static(&mut self, node: &'ast syn::ItemStatic) {
+        self.others.insert(node.ident.to_string());
+        visit::visit_item_static(self, node);
+    }
+
+    // A macro can bind any name that it is given.
+    fn visit_macro(&mut self, node: &'ast syn::Macro) {
+        fn read(tokens: TokenStream, names: &mut HashSet<String>) {
+            let mut after_let = false;
+            for tree in tokens {
+                match tree {
+                    TokenTree::Ident(name) if name == "let" || name == "mut" => after_let = true,
+                    TokenTree::Ident(name) if std::mem::take(&mut after_let) => {
+                        names.insert(name.to_string());
+                    }
+                    TokenTree::Group(group) => read(group.stream(), names),
+                    _ => after_let = false,
+                }
+            }
+        }
+        read(node.tokens.clone(), &mut self.others);
+    }
+}
+
 /// The traits of [`FINAL_METHODS`] that a file imports from another crate, as in
 /// `use embedded_io::Write`.
 fn foreign_names(file: &syn::File) -> HashSet<String> {
@@ -1746,8 +2338,14 @@ struct Declared {
     traits: HashMap<String, bool>,
     /// The crate's types that dereference to `str` or a slice.
     text_derefs: Vec<String>,
-    /// The crate's own methods whose names a rule would take for the library's.
+    /// The names of all the crate's functions and methods. One of its own by a name that
+    /// the library has too isn't the library's.
     methods: HashSet<String>,
+    /// The names of the crate's own types.
+    types: HashSet<String>,
+    /// The traits with an impl for every closure, as in `impl<F: Fn()> Handler for F`,
+    /// whose own arguments are only parameters.
+    closure_impls: HashSet<String>,
     /// The crate's types that have a `?Sized` parameter.
     unsized_types: HashSet<String>,
     /// The traits that the crate implements for `&str` or `&[T]`, each with one such impl.
@@ -1802,9 +2400,6 @@ fn bound_names<'a>(
     })
 }
 
-/// The library's methods that a rule finds by name in a method call.
-const LIBRARY_METHODS: &[&str] = &["downcast", "spare_capacity_mut", "into_boxed_os_str"];
-
 impl<'ast> Visit<'ast> for Declared {
     fn visit_item_trait(&mut self, node: &'ast syn::ItemTrait) {
         let has_type = node
@@ -1832,7 +2427,18 @@ impl<'ast> Visit<'ast> for Declared {
         visit::visit_item_trait(self, node);
     }
 
+    fn visit_item_type(&mut self, node: &'ast syn::ItemType) {
+        self.types.insert(node.ident.to_string());
+        visit::visit_item_type(self, node);
+    }
+
+    fn visit_item_union(&mut self, node: &'ast syn::ItemUnion) {
+        self.types.insert(node.ident.to_string());
+        visit::visit_item_union(self, node);
+    }
+
     fn visit_item_struct(&mut self, node: &'ast syn::ItemStruct) {
+        self.types.insert(node.ident.to_string());
         if has_unsized(&node.generics) {
             self.unsized_types.insert(node.ident.to_string());
         }
@@ -1840,6 +2446,7 @@ impl<'ast> Visit<'ast> for Declared {
     }
 
     fn visit_item_enum(&mut self, node: &'ast syn::ItemEnum) {
+        self.types.insert(node.ident.to_string());
         if has_unsized(&node.generics) {
             self.unsized_types.insert(node.ident.to_string());
         }
@@ -1854,6 +2461,20 @@ impl<'ast> Visit<'ast> for Declared {
             && node.generics.type_params().any(|param| param.ident == *own)
         {
             self.blanket_impls.insert(last.ident.to_string());
+            let in_params = node
+                .generics
+                .type_params()
+                .any(|param| param.ident == *own && is_closure_bound(&param.bounds));
+            let in_where = node.generics.where_clause.iter().any(|clause| {
+                clause.predicates.iter().any(|predicate| {
+                    matches!(predicate, syn::WherePredicate::Type(predicate)
+                        if matches!(&predicate.bounded_ty, syn::Type::Path(ty) if ty.path.is_ident(own))
+                            && is_closure_bound(&predicate.bounds))
+                })
+            });
+            if (in_params || in_where) && takes_only_params(last, &node.generics) {
+                self.closure_impls.insert(last.ident.to_string());
+            }
         }
         if let Some((path, _)) = &node.trait_
             && let Some(last) = path.segments.last()
@@ -1893,9 +2514,7 @@ impl<'ast> Visit<'ast> for Declared {
 
     fn visit_signature(&mut self, node: &'ast syn::Signature) {
         let name = node.ident.to_string();
-        if LIBRARY_METHODS.contains(&name.as_str()) {
-            self.methods.insert(name.clone());
-        }
+        self.methods.insert(name.clone());
         let arguments = node
             .inputs
             .iter()
@@ -2387,6 +3006,21 @@ impl<'ast> Visit<'ast> for Checker<'_> {
     }
 
     fn visit_expr_call(&mut self, node: &'ast syn::ExprCall) {
+        self.functions_given(&node.args);
+        // `Box::leak(list.into_boxed_slice())`: the argument says what the `Box` holds.
+        if let Expr::Path(callee) = peeled(&node.func)
+            && let [.., of, last] = &callee.path.segments.iter().collect::<Vec<_>>()[..]
+            && of.ident == "Box"
+            && (last.ident == "leak" || last.ident == "into_raw" || last.ident == "into_pin")
+            && let Some(Expr::MethodCall(argument)) = node.args.first().map(peeled)
+            && (argument.method == "into_boxed_slice" || argument.method == "into_boxed_str")
+        {
+            self.report(
+                "R209",
+                format!("`Box::{}(.. .{}())`", last.ident, argument.method),
+                callee.path.span(),
+            );
+        }
         // `F::cast(0.5)` and `<F as Cast>::cast(0.5)`, where `F` is a parameter or an
         // open `Self`. The type of any other callee isn't known here.
         if let Expr::Path(callee) = peeled(&node.func)
@@ -2412,6 +3046,55 @@ impl<'ast> Visit<'ast> for Checker<'_> {
             }
         }
         visit::visit_expr_call(self, node);
+    }
+
+    fn visit_expr_cast(&mut self, node: &'ast syn::ExprCast) {
+        let from = peeled(&node.expr);
+        let to_pointer = matches!(&*node.ty, syn::Type::Ptr(_));
+        let to_number = matches!(&*node.ty, syn::Type::Path(ty)
+            if ty.path.get_ident().is_some_and(|ty| ty != "str" && is_primitive(&ty.to_string())));
+        let through_type =
+            matches!(from, Expr::Cast(first) if matches!(&*first.ty, syn::Type::FnPtr(_)));
+        if (to_pointer || to_number) && (through_type || self.names_function(from)) {
+            self.report("R130", format!("`{}`", shown(node)), node.as_token.span());
+        }
+        if to_pointer
+            && let Expr::Call(call) = from
+            && let Expr::Path(callee) = peeled(&call.func)
+            && let Some(last) = callee.path.segments.last()
+            && (last.ident == "null" || last.ident == "null_mut")
+            && last.arguments.is_none()
+            && !self.declared.methods.contains(&last.ident.to_string())
+        {
+            self.report("R131", format!("`{}`", shown(node)), node.as_token.span());
+        }
+        visit::visit_expr_cast(self, node);
+    }
+
+    fn visit_type_ptr(&mut self, node: &'ast syn::TypePtr) {
+        if self.sizeless(&node.elem).is_some() {
+            self.report("R128", format!("`{}`", shown(node)), node.span());
+        }
+        visit::visit_type_ptr(self, node);
+    }
+
+    fn visit_type_reference(&mut self, node: &'ast syn::TypeReference) {
+        let refused = match self.sizeless(&node.elem) {
+            Some(Sizeless::Slice | Sizeless::Dyn) => false,
+            Some(_) => true,
+            None => self.is_lock_of_dyn(&node.elem),
+        };
+        if node.mutability.is_some() && refused {
+            self.report("R128", format!("`{}`", shown(node)), node.span());
+        }
+        visit::visit_type_reference(self, node);
+    }
+
+    fn visit_type_fn_ptr(&mut self, node: &'ast syn::TypeFnPtr) {
+        if let Some(abi) = &node.abi {
+            self.abi(abi, " fn(..)");
+        }
+        visit::visit_type_fn_ptr(self, node);
     }
 
     fn visit_predicate_type(&mut self, node: &'ast syn::PredicateType) {
@@ -2447,6 +3130,7 @@ impl<'ast> Visit<'ast> for Checker<'_> {
         {
             self.open_numbers(format!("self.{name}"), &node.method, &node.args);
         }
+        self.functions_given(&node.args);
         match name.as_str() {
             "wait_timeout" | "wait_timeout_while" | "wait_timeout_ms" => {
                 self.report(
@@ -2455,9 +3139,22 @@ impl<'ast> Visit<'ast> for Checker<'_> {
                     node.method.span(),
                 );
             }
-            "read_volatile" => self.report("R114", "`.read_volatile()`", node.method.span()),
             // A method of the crate's own by one of these names isn't the library's.
             _ if self.declared.methods.contains(&name) => {}
+            "read_volatile" | "write_volatile" => {
+                self.report("R114", format!("`.{name}(..)`"), node.method.span());
+            }
+            "get_unchecked_mut" | "as_pin_mut" | "as_pin_ref"
+                if self.imported.pin && node.args.is_empty() =>
+            {
+                self.report("R133", format!("`.{name}()`"), node.method.span());
+            }
+            "map_unchecked" | "map_unchecked_mut" if self.imported.pin => {
+                self.report("R133", format!("`.{name}(..)`"), node.method.span());
+            }
+            _ if MISSING_METHODS.contains(&name.as_str()) => {
+                self.report("R209", format!("`.{name}(..)`"), node.method.span());
+            }
             // With no `::<T>` it is rarely the library's, whose result nothing else says.
             "downcast" if node.turbofish.is_some() => {
                 let to = node.turbofish.as_ref().map(shown).unwrap_or_default();
@@ -2485,6 +3182,14 @@ impl<'ast> Visit<'ast> for Checker<'_> {
     fn visit_trait_bound(&mut self, node: &'ast syn::TraitBound) {
         if let Some(last) = node.path.segments.last() {
             let name = last.ident.to_string();
+            // Only the language's own traits are written with parentheses.
+            if matches!(name.as_str(), "AsyncFn" | "AsyncFnMut" | "AsyncFnOnce")
+                && matches!(last.arguments, syn::PathArguments::Parenthesized(_))
+                && node.path.segments.len() == 1
+            {
+                let message = format!("`{}` in a bound", shown(&node.path));
+                self.report("R208", message, node.path.span());
+            }
             for (argument, kind) in self.sizeless_arguments(last) {
                 if bound_refuses(&name, kind) {
                     self.report(
@@ -2519,7 +3224,19 @@ impl<'ast> Visit<'ast> for Checker<'_> {
             .last()
             .map(|segment| segment.ident.to_string())
             .unwrap_or_default();
-        self.macro_call(&name, node.path.span(), &node.tokens);
+        self.macro_call(&name, node.path.span(), &node.tokens, false);
+        let path: Vec<String> = node
+            .path
+            .segments
+            .iter()
+            .map(|segment| segment.ident.to_string())
+            .collect();
+        if let Some(rule) = self
+            .in_library(&path)
+            .and_then(|below| missing_name(&below))
+        {
+            self.report(rule, format!("`{}!`", path.join("::")), node.path.span());
+        }
         if name == "macro_rules" {
             return self.tokens(node.tokens.clone());
         }
@@ -2587,6 +3304,9 @@ mod tests {
             params: Vec::new(),
             frames: Vec::new(),
             foreign: foreign_names(&file),
+            imported: Imported::of(&file),
+            functions_here: FreeFunctions::of(&file),
+            depth: Some(0),
         };
         checker.visit_file(&file);
         (checker.findings, checker.erased)
@@ -3192,11 +3912,17 @@ mod tests {
             "impl PartialEq<dyn std::fmt::Debug> for Name { fn eq(&self, other: &dyn std::fmt::Debug) -> bool { false } }",
             "impl std::borrow::Borrow<std::path::Path> for Name { fn borrow(&self) -> &std::path::Path { todo!() } }",
             "impl AsRef<std::ffi::CStr> for Name { fn as_ref(&self) -> &std::ffi::CStr { todo!() } }",
-            "impl AsMut<str> for Name { fn as_mut(&mut self) -> &mut str { &mut self.0 } }",
         ];
         for one in refused {
             assert_eq!(rules(&format!("{name} {one}")), ["R119"], "{one}");
         }
+        // The `&mut str` that it gives is refused by itself too.
+        assert_eq!(
+            rules(&format!(
+                "{name} impl AsMut<str> for Name {{ fn as_mut(&mut self) -> &mut str {{ &mut self.0 }} }}"
+            )),
+            ["R119", "R128"]
+        );
         let taken = [
             "impl PartialEq<&str> for Name { fn eq(&self, other: &&str) -> bool { self.0 == *other } }",
             "impl AsRef<str> for Name { fn as_ref(&self) -> &str { &self.0 } }",
@@ -3475,6 +4201,277 @@ mod tests {
         for one in taken {
             assert_eq!(rules(one), [""; 0], "{one}");
         }
+    }
+
+    /// Checks that each piece of source sets off one rule, once.
+    fn each(rule: &str, sources: &[&str]) {
+        for source in sources {
+            assert_eq!(rules(source), [rule], "{source}");
+        }
+    }
+
+    /// Checks that none of these sets off any rule.
+    fn none(sources: &[&str]) {
+        for source in sources {
+            assert_eq!(rules(source), [""; 0], "{source}");
+        }
+    }
+
+    #[test]
+    fn abis() {
+        each(
+            "R110",
+            &[
+                "pub extern fn f() {}",
+                "pub extern \"C-unwind\" fn f() {}",
+                "struct A; impl A { extern \"sysv64\" fn f() {} }",
+                "fn f(g: extern fn(u8)) {}",
+                "type Handler = extern \"system\" fn(u8);",
+            ],
+        );
+        assert_eq!(rules("extern { fn abs(n: i32) -> i32; }"), ["R110", "R402"]);
+        assert_eq!(
+            rules("extern \"Rust\" { fn abs(n: i32) -> i32; }"),
+            ["R402"]
+        );
+        none(&["pub extern \"C\" fn f(g: extern \"C\" fn(u8)) {}"]);
+    }
+
+    #[test]
+    fn places_that_need_a_size() {
+        each(
+            "R128",
+            &[
+                "fn f(p: *const [u8]) {}",
+                "fn f(p: *mut str) {}",
+                "fn f(p: *const dyn Fn()) {}",
+                "struct A(core::ptr::NonNull<[u8]>);",
+                "struct A<T>(core::marker::PhantomData<[T]>);",
+                "struct A<T>(core::marker::PhantomData<dyn Fn() -> T>);",
+                "use std::cell::Cell; fn f(p: &Cell<[u8]>) {}",
+                "use std::sync::{Arc, Mutex}; fn f(p: Arc<Mutex<[u8]>>) {}",
+                "use std::cell::{Ref, RefCell}; fn f(p: Ref<'_, str>) {}",
+                "use std::cell::RefCell; fn f(p: Box<RefCell<dyn Fn()>>) {}",
+                "use std::cell::RefCell; fn f(p: &mut RefCell<dyn Fn()>) {}",
+                "use std::{path::Path, rc::Weak}; fn f(p: Weak<Path>) {}",
+                "use std::pin::Pin; fn f(p: Pin<Box<[u8]>>) {}",
+                "fn f(p: &mut str) {}",
+                "use std::path::Path; fn f(p: &mut Path) {}",
+            ],
+        );
+        none(&[
+            "fn f(p: *const [u8; 4], q: *const u8) {}",
+            "struct A<'a, T>(core::marker::PhantomData<&'a [T]>);",
+            "use std::cell::{Ref, RefCell}; fn f(p: &RefCell<dyn Fn()>, q: Ref<'_, dyn Fn()>) {}",
+            "use std::{cell::RefCell, rc::Rc}; fn f(p: Rc<RefCell<dyn Fn()>>) {}",
+            "use std::sync::{Mutex, Weak}; fn f(p: Weak<Mutex<dyn Fn()>>, q: Weak<str>) {}",
+            "fn f(p: &mut [u8], q: &mut dyn Fn(), r: &mut Box<str>) {}",
+            "use std::pin::Pin; fn f(p: Pin<Box<dyn Fn()>>, q: Pin<&mut [u8]>) {}",
+            // Another crate's type, and one of the crate's own.
+            "use parking_lot::Mutex; fn f(p: &Mutex<[u8]>) {}",
+            "struct Cell<T>(T); fn f(p: &Cell<dyn Fn()>) {}",
+        ]);
+    }
+
+    #[test]
+    fn a_pointer_is_shown_as_it_is_written() {
+        let (findings, _) = check("fn f(p: *const [u8]) -> *mut str { p as *mut str }");
+        let found: Vec<_> = findings.iter().map(|one| &*one.message).collect();
+        assert_eq!(found, ["`*const [u8]`", "`*mut str`", "`*mut str`"]);
+    }
+
+    #[test]
+    fn included_files() {
+        each("R107", &["include!(\"more.rs\");"]);
+        each(
+            "R129",
+            &[
+                "const A: &str = include_str!(\"../README.md\");",
+                "const A: &str = include_str!(\"../src/a.txt\");",
+                "const A: &str = include_str!(\"/etc/hostname\");",
+                "const A: &str = include_str!(concat!(\"a\", \".txt\"));",
+                "macro_rules! text { ($p:literal) => { include_str!($p) } }",
+            ],
+        );
+        none(&[
+            "const A: &str = include_str!(\"a.txt\");",
+            "const A: &str = include_str!(\"./text/../a.txt\",);",
+            "#![doc = include_str!(\"../README.md\")]",
+            "macro_rules! text { ($p:literal) => { #[doc = include_str!($p)] pub fn f() {} } }",
+            // The file that calls the macro decides where this is.
+            "macro_rules! text { () => { include_str!(\"../a.txt\") } }",
+        ]);
+    }
+
+    #[test]
+    fn casts() {
+        each(
+            "R130",
+            &[
+                "fn g() {} fn f() -> usize { g as usize }",
+                "fn g() {} fn f() -> *const () { g as *const () }",
+                "fn f(g: fn()) -> usize { g as fn() as usize }",
+                "mod m { pub fn g() {} } fn f() -> usize { m::g as usize }",
+            ],
+        );
+        each(
+            "R131",
+            &[
+                "fn f() -> *mut u8 { std::ptr::null_mut() as *mut u8 }",
+                "use std::ptr::null; fn f() -> *const u8 { null() as *const u8 }",
+            ],
+        );
+        none(&[
+            "fn g() {} fn f() -> fn() { g as fn() }",
+            // A variable has the name in one place, so the scan can't say what it means.
+            "fn size() -> u8 { 1 } fn f(size: u8) -> usize { size as usize }",
+            "fn size() -> u8 { 1 } fn f() -> usize { let size = size(); size as usize }",
+            "fn size() -> u8 { 1 } fn f() -> usize { size() as usize }",
+            "struct A; impl A { fn len(&self) {} } fn f(a: &A) -> usize { LEN as usize }",
+            "enum Op { add } fn add() {} fn f() -> u8 { Op::add as u8 }",
+            "fn f() -> *mut u8 { std::ptr::null_mut::<u16>() as *mut u8 }",
+        ]);
+    }
+
+    #[test]
+    fn a_pointer_beside_every_closure() {
+        let own = "use std::{rc::Rc, sync::Arc}; trait Run { fn run(&self); } struct Own;";
+        let closure = "impl<F: Fn()> Run for F { fn run(&self) { self() } }";
+        let shared = "impl<T: Run> Run for Arc<T> { fn run(&self) { (**self).run() } }";
+        each(
+            "R132",
+            &[
+                &format!("{own} {closure} {shared}"),
+                &format!(
+                    "{own} impl<F> Run for F where F: FnMut() {{ fn run(&self) {{}} }} impl<T> Run for Rc<T> {{ fn run(&self) {{}} }}"
+                ),
+            ],
+        );
+        none(&[
+            &format!("{own} {shared}"),
+            &format!("{own} {closure} impl Run for Arc<Own> {{ fn run(&self) {{}} }}"),
+            &format!("{own} {closure} impl Run for Rc<dyn Run> {{ fn run(&self) {{}} }}"),
+            &format!(
+                "{own} trait Not<A> {{}} impl<F: Fn()> Not<u8> for F {{}} impl<T> Not<u16> for Rc<T> {{}}"
+            ),
+        ]);
+    }
+
+    #[test]
+    fn parts_of_pin() {
+        each(
+            "R133",
+            &[
+                "use std::pin::Pin; fn f(p: &mut u8) { let _ = Pin::new_unchecked(p); }",
+                "use std::pin::Pin; fn f(p: Pin<&mut u8>) { p.get_unchecked_mut(); }",
+                "use std::pin::Pin; fn f(p: Pin<&mut A>) { p.map_unchecked_mut(|a| &mut a.0); }",
+                "use std::pin::Pin; fn f(p: Pin<&mut u8>) { Pin::set(&mut p, 1); }",
+                "use std::pin::Pin; fn f(p: Pin<&mut Option<u8>>) { p.as_pin_mut(); }",
+                "use std::pin::Pin; struct A(Pin<std::rc::Rc<u8>>);",
+                "fn f() { let _ = std::sync::Arc::pin(1); }",
+            ],
+        );
+        none(&[
+            "use std::pin::Pin; fn f(p: Pin<&mut u8>) { p.as_mut().set(1); Pin::new(p.get_mut()); }",
+            "use std::pin::Pin; fn f(p: Pin<Box<u8>>, list: &mut [u8]) { list.get_unchecked_mut(1); }",
+            // Nothing here says that it is a `Pin`.
+            "fn f(slot: Slot) { slot.get_unchecked_mut(); }",
+            "use std::pin::Pin; struct A; impl A { fn as_pin_mut(self) {} } fn f(p: Pin<A>) { p.as_pin_mut(); }",
+        ]);
+    }
+
+    #[test]
+    fn names_that_the_library_lacks() {
+        each(
+            "R208",
+            &[
+                "use std::panic::PanicInfo;",
+                "use std::{sync::atomic::{AtomicBool, ATOMIC_BOOL_INIT}};",
+                "use std::os::unix::thread::JoinHandleExt;",
+                "use core::primitive::str as text;",
+                "use std::assert_matches;",
+                "fn f(n: Option<u8>) { std::assert_matches!(n, Some(_)); }",
+                "fn f() { std::thread::sleep_ms(1); }",
+                "use std::ptr; fn f(p: *const u8) { ptr::slice_from_raw_parts(p, 1); }",
+                "use std::ptr::{self as raw}; fn f(p: *const u8) { raw::slice_from_raw_parts(p, 1); }",
+                "async fn f<F: AsyncFn(u8) -> u8>(g: F) {}",
+                "async fn f<F>(g: F) where F: AsyncFnMut() {}",
+                "async fn f(g: impl AsyncFnOnce()) {}",
+            ],
+        );
+        each(
+            "R201",
+            &[
+                "use std::process::Stdio;",
+                "use std::os::unix::process::CommandExt;",
+                "use std::process; fn f() { process::Stdio::null(); }",
+            ],
+        );
+        each("R113", &["use std::alloc::System;"]);
+        each(
+            "R106",
+            &["fn f() -> bool { is_x86_feature_detected!(\"avx2\") }"],
+        );
+        none(&[
+            "use std::process::{self, ExitCode}; fn f() { process::exit(1) }",
+            "use std::{path::PrefixComponent, panic::PanicHookInfo, ptr::NonNull};",
+            // These are other crates' and the crate's own.
+            "use tokio::process::Stdio; use crate::ptr; fn f() { ptr::slice_from_raw_parts(1); }",
+            "use async_fns::AsyncFn; fn f<F: AsyncFn<u8>>(g: F) {}",
+            "use assert_matches::assert_matches; fn f(n: Option<u8>) { assert_matches!(n, Some(_)); }",
+        ]);
+    }
+
+    #[test]
+    fn functions_that_the_library_lacks() {
+        each(
+            "R209",
+            &[
+                "fn f(s: &str) -> &str { s.trim_left() }",
+                "fn f(s: Option<&str>) { s.map(str::trim_right); }",
+                "fn f(n: i32) -> i32 { i32::wrapping_rem_euclid(n, 3) }",
+                "fn f() { let _ = std::io::Error::last_os_error(); }",
+                "use std::io; fn f() { let _ = io::Error::last_os_error(); }",
+                "use std::io::Error; fn f() { let _ = Error::last_os_error(); }",
+                "use std::sync::Arc; fn f() { Arc::<[u8]>::new_uninit_slice(2); }",
+                "fn f(v: Vec<u8>) { let _ = Vec::as_ptr(&v); }",
+                "fn f(v: Vec<u8>) -> &'static [u8] { Box::leak(v.into_boxed_slice()) }",
+                "use std::sync::atomic::AtomicU32; fn f(p: *mut u32) { AtomicU32::from_ptr(p); }",
+            ],
+        );
+        none(&[
+            "fn f(s: &str) -> &str { s.trim_start().trim_end() }",
+            "fn f(v: Vec<u8>) { v.as_ptr(); Vec::leak(v); }",
+            "fn f(b: Box<u8>) -> &'static u8 { Box::leak(b) }",
+            // The crate's own, and another crate's.
+            "struct Text; impl Text { fn trim_left(&self) {} } fn f(t: Text) { t.trim_left(); }",
+            "use crate::sync::Arc; fn f() { Arc::new_uninit(); }",
+            "use crate::Error; fn f() { Error::last_os_error(); }",
+            "struct Vec; impl Vec { fn as_ptr() {} } fn f() { Vec::as_ptr(); }",
+        ]);
+        each("R114", &["fn f(p: *mut u8) { p.write_volatile(1); }"]);
+        // A register of the crate's own can have the name.
+        none(&[
+            "struct Port; impl Port { fn read_volatile(&self) {} } fn f(p: Port) { p.read_volatile(); }",
+        ]);
+    }
+
+    #[test]
+    fn methods_of_traits_as_functions() {
+        each(
+            "R610",
+            &[
+                "fn f(v: Option<&str>) { v.map(ToOwned::to_owned); }",
+                "use std::ops::Deref; fn f(v: Option<&String>) { v.map(Deref::deref); }",
+                "fn f(v: Option<&String>) { Option::map(v, AsRef::as_ref); }",
+            ],
+        );
+        none(&[
+            "fn f(v: Option<&str>) { v.map(str::to_owned); }",
+            "fn f(v: Option<&str>) { v.map(|s| s.to_owned()); }",
+            "fn f(v: Option<&u8>) { v.map(Clone::clone); }",
+            "trait AsRef { fn as_ref(&self); } fn f(v: Option<A>) { v.map(AsRef::as_ref); }",
+        ]);
     }
 
     #[test]
