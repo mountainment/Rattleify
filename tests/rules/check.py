@@ -100,6 +100,7 @@ def scan(rattleify, workspace):
         found[name] = sorted({finding["rule"] for finding in crate["findings"]})
         placed[name] = [
             {"rule": finding["rule"], "file": (finding.get("file") or "").replace("\\", "/") or None, "line": finding.get("line")}
+            | ({"within": finding["within"]} if finding.get("within") else {})
             for finding in crate["findings"]
         ]
     return found, placed

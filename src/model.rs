@@ -24,7 +24,7 @@ pub struct Finding {
     pub test_only: bool,
     /// The line of the `fn` that it is inside, if it is in a function. Rattle reports a
     /// failed proof there, not at the `unsafe` that the function holds.
-    #[serde(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub within: Option<usize>,
     /// For a port: whether it is about the logic or the bindings.
     #[serde(skip_serializing_if = "Option::is_none")]

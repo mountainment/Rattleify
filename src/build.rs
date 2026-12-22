@@ -94,6 +94,9 @@ pub struct Diagnostic {
     /// The rule of rattleify that is about this, if one is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rule: Option<&'static str>,
+    /// Only the crate with its tests has this error, so it is in the test code.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tests_only: bool,
     /// The whole of it, as it was printed.
     pub text: String,
 }
@@ -107,12 +110,37 @@ pub struct Crate {
     pub proofs: bool,
     /// The first pass, which proves nothing.
     pub compiled: State,
+    /// The same pass for the crate with its tests, which Rattle's rules make beside it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tests_compiled: Option<State>,
     /// The second pass, as its rule says.
     pub built: State,
     /// The second pass passed, and its rule asks for proofs.
     pub proved: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<Diagnostic>,
+}
+
+/// How the name of a crate's twin ends, which is the crate with its tests.
+const TESTS: &str = ".tests";
+
+impl Crate {
+    /// The label of the crate with its tests.
+    fn with_tests(&self) -> String {
+        format!("{}{TESTS}", self.label)
+    }
+
+    /// What the report says of the crate with its tests after a pass, if that is another
+    /// thing than it says of the crate.
+    fn tests_row(&self, pass: &str) -> Option<(&'static str, &'static str)> {
+        if errors_of(&self.errors, pass, true).next().is_some() {
+            return Some(("FAILED", "the code of its tests"));
+        }
+        let waits = pass == "compile"
+            && self.compiled == State::Passed
+            && self.tests_compiled == Some(State::NotBuilt);
+        waits.then_some(("not built", "its tests need something that failed"))
+    }
 }
 
 /// One `#[test]` function that failed.
@@ -237,9 +265,6 @@ enum Owner {
 
 struct Targets {
     crates: Vec<Crate>,
-    /// What the first pass builds for each crate: its `NAME.tests`, which is the crate
-    /// with its tests, or else the crate.
-    compiled: Vec<String>,
     tests: Vec<Test>,
     owners: BTreeMap<String, Owner>,
 }
@@ -252,7 +277,6 @@ fn targets_of(rules: &[RuleInfo]) -> Targets {
     let made_by = |rule: &RuleInfo| format!("{}:{}", package(&rule.label), rule.generator);
 
     let mut crates = Vec::new();
-    let mut compiled = Vec::new();
     for rule in rules {
         let kind = match rule.function.as_str() {
             LIBRARY => Kind::Library,
@@ -262,7 +286,7 @@ fn targets_of(rules: &[RuleInfo]) -> Targets {
         if rule.label != made_by(rule) {
             continue;
         }
-        let with_tests = format!("{}.tests", rule.label);
+        let with_tests = format!("{}{TESTS}", rule.label);
         let beside = by_label.get(with_tests.as_str());
         crates.push(Crate {
             label: rule.label.clone(),
@@ -273,13 +297,10 @@ fn targets_of(rules: &[RuleInfo]) -> Targets {
                 .or(rule.proved)
                 .unwrap_or(true),
             compiled: State::NotRun,
+            tests_compiled: beside.map(|_| State::NotRun),
             built: State::NotRun,
             proved: false,
             errors: Vec::new(),
-        });
-        compiled.push(match beside {
-            Some(beside) => beside.label.clone(),
-            None => rule.label.clone(),
         });
     }
     let crate_at = |label: &str| crates.iter().position(|one: &Crate| one.label == label);
@@ -293,7 +314,7 @@ fn targets_of(rules: &[RuleInfo]) -> Targets {
         let crate_label = rule
             .of_crate
             .as_deref()
-            .map(|of| of.strip_suffix(".tests").unwrap_or(of).to_string())
+            .map(|of| of.strip_suffix(TESTS).unwrap_or(of).to_string())
             .filter(|label| crate_at(label).is_some());
         tests.push(Test {
             label: rule.label.clone(),
@@ -322,7 +343,6 @@ fn targets_of(rules: &[RuleInfo]) -> Targets {
     }
     Targets {
         crates,
-        compiled,
         tests,
         owners,
     }
@@ -512,6 +532,7 @@ fn diagnostics(pass: &'static str, failure: &Failure) -> Vec<Diagnostic> {
         line: None,
         column: None,
         rule: None,
+        tests_only: false,
         text: String::new(),
     };
     let printed = plain(&failure.text);
@@ -622,6 +643,11 @@ const SAID: &[(&[&str], &str)] = &[
     (&["has no method `compare_and_swap`"], "R209"),
     (&["has no method `trim_left"], "R209"),
     (&["has no method `trim_right"], "R209"),
+    // Every type of the crate's own has what a derive asks of it, or rustc would refuse
+    // the crate too.
+    (&["the field `", "` doesn't implement `"], "R210"),
+    (&["doesn't implement `TryFrom<"], "R211"),
+    (&["has no member `try_from`"], "R211"),
     (&["no rule proves this statement"], "R401"),
     (&["which is foreign and unsafe"], "R402"),
     // An impl inside a macro's call is reported at the call, where the scan has nothing.
@@ -634,6 +660,31 @@ const SAID: &[(&[&str], &str)] = &[
     ),
     (&["the program needs `", "::unproved::"], "R405"),
     (&["this impl owes `AsPath`"], "R406"),
+    (
+        &["needs one of its own bound's generic methods, which leads back to it"],
+        "R408",
+    ),
+    (&["for this static's first value"], "R409"),
+    (
+        &["for a constant or a static with another crate's hidden type, a cell, a raw pointer"],
+        "R410",
+    ),
+    (&["for a cast from a number to a pointer"], "R411"),
+    (
+        &["for a thread local whose type has a function pointer"],
+        "R412",
+    ),
+    (&["can't state what this thread local holds"], "R412"),
+    (&["-LocalKey-access` has goals that"], "R412"),
+    (
+        &["for a repeat of a constant whose type may own something"],
+        "R413",
+    ),
+    (&["for a const argument of more than 32 bits"], "R414"),
+    (
+        &["const parameters other than `bool`, `char` and integers"],
+        "R136",
+    ),
     (&["the build gives no variable of this name"], "R501"),
     (&["LocalKey`", "lacks `const_eval = True`"], "R502"),
     (&["lacks `const_eval = True`"], "R503"),
@@ -662,11 +713,12 @@ fn rule_for(diagnostic: &Diagnostic, known: &[Known]) -> Option<&'static str> {
     let on_the_line = || {
         let ((home, rest), line) = (home()?, diagnostic.line?);
         // An error of a step that proves is about proof work, and one of a step that
-        // compiles is about something that Rattle refuses.
-        let order = if proves(&diagnostic.step) {
-            [Severity::Proof, Severity::Setup, Severity::Blocker]
+        // compiles is about something that Rattle refuses. A step that proves says so
+        // itself if it lacks a setting, so a finding about one isn't why it failed.
+        let order: &[Severity] = if proves(&diagnostic.step) {
+            &[Severity::Proof, Severity::Blocker]
         } else {
-            [Severity::Blocker, Severity::Setup, Severity::Review]
+            &[Severity::Blocker, Severity::Setup, Severity::Review]
         };
         // A finding of another kind on the line, such as one about overflow, isn't why
         // the step failed.
@@ -876,30 +928,52 @@ fn hand_out(
             Some(Owner::Test(at)) => &mut targets.tests[*at].errors,
             None => &mut *others,
         };
+        // The crate's own label, if this is the crate with its tests.
+        let own = match targets.owners.get(&failure.label) {
+            Some(Owner::Crate(_)) => failure.label.strip_suffix(TESTS),
+            _ => None,
+        };
         for mut diagnostic in diagnostics(pass, failure) {
             diagnostic.rule = rule_for(&diagnostic, known);
-            // A crate's steps each read its source, so each prints the same error.
+            if let Some(own) = own {
+                diagnostic.tests_only = true;
+                diagnostic.message = diagnostic.message.replace(&failure.label, own);
+            }
+            // A crate's steps each read its source, so each prints the same error, and so
+            // does the crate with its tests.
             let same = |one: &Diagnostic| {
                 one.message == diagnostic.message
                     && one.file == diagnostic.file
                     && one.line == diagnostic.line
                     && one.column == diagnostic.column
             };
-            if !list.iter().any(same) {
-                list.push(diagnostic);
+            match list.iter_mut().find(|one| same(one)) {
+                Some(first) if first.tests_only && !diagnostic.tests_only => *first = diagnostic,
+                Some(_) => {}
+                None => list.push(diagnostic),
             }
         }
     }
 }
 
-fn count(errors: &[Diagnostic], pass: &str) -> usize {
-    errors.iter().filter(|one| one.pass == pass).count()
+/// The errors of one pass, either those in the code that only tests use or the others.
+fn errors_of<'a>(
+    errors: &'a [Diagnostic],
+    pass: &'a str,
+    tests_only: bool,
+) -> impl Iterator<Item = &'a Diagnostic> {
+    errors
+        .iter()
+        .filter(move |one| one.pass == pass && one.tests_only == tests_only)
 }
 
 /// How a target came out of a pass that has these errors of its own.
 fn state_of(events: &Events, label: &str, errors: &[Diagnostic], pass: &str) -> State {
+    let tests = label.ends_with(TESTS);
+    let failed = errors_of(errors, pass, false).next().is_some()
+        || (tests && errors_of(errors, pass, true).next().is_some());
     match events.targets.get(label) {
-        _ if count(errors, pass) > 0 => State::Failed,
+        _ if failed => State::Failed,
         Some(true) => State::Passed,
         _ => State::NotBuilt,
     }
@@ -960,13 +1034,19 @@ fn take(
     hand_out(pass.name, events, known, targets, &mut outcome.errors);
     let wrong = match pass.name {
         "compile" => {
-            for (one, label) in targets.crates.iter_mut().zip(&targets.compiled) {
-                one.compiled = state_of(events, label, &one.errors, "compile");
+            for one in &mut targets.crates {
+                one.compiled = state_of(events, &one.label, &one.errors, "compile");
+                if one.tests_compiled.is_some() {
+                    let label = one.with_tests();
+                    let state = state_of(events, &label, &one.errors, "compile");
+                    one.tests_compiled = Some(state);
+                }
             }
+            let passed = |state: State| state == State::Passed;
             targets
                 .crates
                 .iter()
-                .any(|one| one.compiled != State::Passed)
+                .any(|one| !passed(one.compiled) || !one.tests_compiled.is_none_or(passed))
         }
         "build" => {
             for one in &mut targets.crates {
@@ -1066,7 +1146,16 @@ pub fn run(
     };
 
     let code = ["--output_groups=code"];
-    let (pass, events) = bazel.pass("compile", "build", &code, &targets.compiled)?;
+    // Each crate by itself and with its tests, to know which of the two an error is in.
+    let labels: Vec<String> = targets
+        .crates
+        .iter()
+        .flat_map(|one| {
+            let with_tests = one.tests_compiled.map(|_| one.with_tests());
+            std::iter::once(one.label.clone()).chain(with_tests)
+        })
+        .collect();
+    let (pass, events) = bazel.pass("compile", "build", &code, &labels)?;
     let mut good = take(&pass, &events, known, &mut targets, &mut outcome);
     outcome.passes.push(pass);
 
@@ -1104,8 +1193,8 @@ fn time(seconds: u64) -> String {
     }
 }
 
-fn errors_text(out: &mut String, errors: &[Diagnostic], pass: &str, all: bool) {
-    let own: Vec<&Diagnostic> = errors.iter().filter(|one| one.pass == pass).collect();
+fn errors_text<'e>(out: &mut String, errors: impl Iterator<Item = &'e Diagnostic>, all: bool) {
+    let own: Vec<&Diagnostic> = errors.collect();
     let shown = if all { own.len() } else { ERRORS_SHOWN };
     for (at, one) in own.iter().take(shown).enumerate() {
         if at > 0 {
@@ -1158,6 +1247,17 @@ pub fn text(outcome: &Outcome, all: bool) -> String {
         .iter()
         .map(|one| one.label.len())
         .chain(outcome.tests.iter().map(|test| test.label.len()))
+        .chain(
+            outcome
+                .crates
+                .iter()
+                .filter(|one| {
+                    ["compile", "build"]
+                        .iter()
+                        .any(|pass| one.tests_row(pass).is_some())
+                })
+                .map(|one| one.with_tests().len()),
+        )
         .max()
         .unwrap_or(0);
     let seconds = |name: &str| {
@@ -1182,7 +1282,11 @@ pub fn text(outcome: &Outcome, all: bool) -> String {
                 State::NotRun => ("not run", ""),
             };
             row(&mut out, word, &one.label, note);
-            errors_text(&mut out, &one.errors, "compile", all);
+            errors_text(&mut out, errors_of(&one.errors, "compile", false), all);
+            if let Some((word, note)) = one.tests_row("compile") {
+                row(&mut out, word, &one.with_tests(), note);
+            }
+            errors_text(&mut out, errors_of(&one.errors, "compile", true), all);
         }
     }
 
@@ -1202,17 +1306,25 @@ pub fn text(outcome: &Outcome, all: bool) -> String {
                 (State::NotRun, _) => ("not run", ""),
             };
             row(&mut out, word, &one.label, note);
-            errors_text(&mut out, &one.errors, "build", all);
+            errors_text(&mut out, errors_of(&one.errors, "build", false), all);
+            if let Some((word, note)) = one.tests_row("build") {
+                row(&mut out, word, &one.with_tests(), note);
+            }
+            errors_text(&mut out, errors_of(&one.errors, "build", true), all);
         }
         for test in &outcome.tests {
-            if count(&test.errors, "build") > 0 {
+            if test.errors.iter().any(|error| error.pass == "build") {
                 row(
                     &mut out,
                     "FAILED",
                     &test.label,
                     "the program that runs the tests",
                 );
-                errors_text(&mut out, &test.errors, "build", all);
+                errors_text(
+                    &mut out,
+                    test.errors.iter().filter(|one| one.pass == "build"),
+                    all,
+                );
             }
         }
     }
@@ -1242,14 +1354,22 @@ pub fn text(outcome: &Outcome, all: bool) -> String {
                     let _ = writeln!(out, "          ... and {} more lines", lines.len() - kept);
                 }
             }
-            errors_text(&mut out, &test.errors, "test", all);
+            errors_text(
+                &mut out,
+                test.errors.iter().filter(|one| one.pass == "test"),
+                all,
+            );
         }
     }
 
     if !outcome.errors.is_empty() {
         let _ = writeln!(out, "\nErrors that belong to no crate here");
         for pass in ["compile", "build", "test"] {
-            errors_text(&mut out, &outcome.errors, pass, all);
+            errors_text(
+                &mut out,
+                outcome.errors.iter().filter(|one| one.pass == pass),
+                all,
+            );
         }
     }
     if !outcome.notes.is_empty() {
@@ -1265,6 +1385,11 @@ pub fn text(outcome: &Outcome, all: bool) -> String {
     let proved = outcome.crates.iter().filter(|one| one.proved).count();
     let summary = if !outcome.ok {
         match outcome.passes.last().map(|pass| pass.name) {
+            Some("compile")
+                if outcome.crates.iter().all(|one| one.compiled == State::Passed) =>
+            {
+                "Every crate compiles, but not every crate's tests do, so nothing was proved and no test ran."
+            }
             Some("compile") => "Not everything compiles, so nothing was proved and no test ran.",
             Some("build") => "The build failed, so no test ran.",
             _ => "A test failed.",

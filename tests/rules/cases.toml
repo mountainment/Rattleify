@@ -1952,6 +1952,24 @@ pub fn address() -> *const () {
 '''
 
 [[case]]
+name = "r130_variable"
+rule = "R130"
+note = "foldhash does this to get an address that differs from run to run."
+plain = "refused"
+src = '''
+pub fn handler() {}
+
+pub fn address() -> usize {
+    let callback = handler;
+    callback as usize
+}
+
+pub fn given(callback: fn()) -> *const () {
+    callback as *const ()
+}
+'''
+
+[[case]]
 name = "r130_fn_type"
 rule = "R130"
 control = true
@@ -2188,6 +2206,118 @@ pub fn clear(value: &mut u32) {
     let mut pinned = Pin::new(value);
     pinned.as_mut().set(0);
 }
+'''
+
+[[case]]
+name = "r134_local_use"
+rule = "R134"
+plain = "refused"
+src = '''
+pub fn next() -> u32 {
+    use std::cell::Cell;
+
+    thread_local! {
+        static COUNT: Cell<u32> = const { Cell::new(0) };
+    }
+    COUNT.with(|count| {
+        count.set(count.get() + 1);
+        count.get()
+    })
+}
+'''
+
+[[case]]
+name = "r134_whole_path"
+rule = "R134"
+control = true
+note = "Only the type's names are looked up in the module."
+init = "builds"
+proved = "builds"
+src = '''
+pub fn next() -> u32 {
+    use std::cell::Cell;
+
+    thread_local! {
+        static COUNT: std::cell::Cell<u32> = const { Cell::new(0) };
+    }
+    COUNT.with(|count| {
+        count.set(count.get() + 1);
+        count.get()
+    })
+}
+'''
+
+[[case]]
+name = "r135_self"
+rule = "R135"
+note = "heck has a trait like this for each case."
+plain = "refused"
+src = '''
+pub trait Loud: ToOwned {
+    fn loud(&self) -> Self::Owned;
+}
+
+impl Loud for str {
+    fn loud(&self) -> Self::Owned {
+        self.to_uppercase()
+    }
+}
+'''
+
+[[case]]
+name = "r135_projection"
+rule = "R135"
+plain = "refused"
+src = '''
+pub fn copy(items: &[u8]) -> <[u8] as ToOwned>::Owned {
+    items.to_vec()
+}
+'''
+
+[[case]]
+name = "r135_written_out"
+rule = "R135"
+control = true
+init = "builds"
+proved = "builds"
+src = '''
+pub trait Loud: ToOwned {
+    fn loud(&self) -> Self::Owned;
+}
+
+impl Loud for str {
+    fn loud(&self) -> String {
+        self.to_uppercase()
+    }
+}
+
+pub fn copy(text: &str) -> String {
+    <str as ToOwned>::to_owned(text)
+}
+
+pub fn iter(items: &[u8]) -> <&[u8] as IntoIterator>::IntoIter {
+    items.into_iter()
+}
+'''
+
+[[case]]
+name = "r136_u128"
+rule = "R136"
+plain = "refused"
+src = '''
+pub struct Mask<const BITS: u128>;
+'''
+
+[[case]]
+name = "r136_u64"
+rule = "R136"
+control = true
+init = "builds"
+proved = "builds"
+src = '''
+pub struct Mask<const BITS: u64>;
+
+pub struct Flag<const ON: bool, const MARK: char>;
 '''
 
 # ---- The library ----------------------------------------------------------
@@ -2718,6 +2848,135 @@ pub fn turn(angle: i32) -> i32 {
 }
 '''
 
+[[case]]
+name = "r210_once_lock"
+rule = "R210"
+plain = "refused"
+src = '''
+use std::sync::OnceLock;
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Cached {
+    pub key: u32,
+    pub value: Option<OnceLock<u32>>,
+}
+'''
+
+[[case]]
+name = "r210_poll"
+rule = "R210"
+plain = "refused"
+src = '''
+use std::task::Poll;
+
+#[derive(PartialEq, Eq, Hash)]
+pub enum Step {
+    Asked(Poll<u8>),
+    Done,
+}
+'''
+
+[[case]]
+name = "r210_by_hand"
+rule = "R210"
+control = true
+init = "builds"
+proved = "builds"
+src = '''
+use std::marker::PhantomData;
+use std::sync::OnceLock;
+
+#[derive(Debug, Clone, Default)]
+pub struct Cached {
+    pub key: u32,
+    pub value: OnceLock<u32>,
+}
+
+impl PartialEq for Cached {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key && self.value.get() == other.value.get()
+    }
+}
+
+#[derive(PartialEq)]
+pub struct Tag(pub PhantomData<OnceLock<u32>>);
+'''
+
+[[case]]
+name = "r211_char"
+rule = "R211"
+note = "regex-syntax prints a byte like this."
+plain = "refused"
+src = '''
+pub fn letter(byte: u8) -> Option<char> {
+    char::try_from(byte).ok()
+}
+'''
+
+[[case]]
+name = "r211_own_type"
+rule = "R211"
+plain = "refused"
+src = '''
+pub struct Id(pub u32);
+
+impl From<u32> for Id {
+    fn from(number: u32) -> Id {
+        Id(number)
+    }
+}
+
+pub fn id(number: u32) -> Option<Id> {
+    Id::try_from(number).ok()
+}
+'''
+
+[[case]]
+name = "r211_library_type"
+rule = "R211"
+plain = "refused"
+src = '''
+use std::path::PathBuf;
+
+pub fn path(name: &str) -> Option<PathBuf> {
+    PathBuf::try_from(name).ok()
+}
+'''
+
+[[case]]
+name = "r211_from"
+rule = "R211"
+control = true
+init = "builds"
+proved = "builds"
+src = '''
+pub struct Id(pub u32);
+
+impl From<u32> for Id {
+    fn from(number: u32) -> Id {
+        Id(number)
+    }
+}
+
+pub struct Even(pub u32);
+
+impl TryFrom<u32> for Even {
+    type Error = ();
+
+    fn try_from(number: u32) -> Result<Even, ()> {
+        if number % 2 == 0 { Ok(Even(number)) } else { Err(()) }
+    }
+}
+
+pub fn letter(byte: u8, number: u32) -> (char, Option<char>, Option<u8>) {
+    (char::from(byte), char::try_from(number).ok(), u8::try_from(number).ok())
+}
+
+pub fn id(number: u32) -> (Id, Option<Even>) {
+    (Id::from(number), Even::try_from(number).ok())
+}
+'''
+
 # ---- What runs differently ------------------------------------------------
 
 [[case]]
@@ -3165,6 +3424,448 @@ where
 }
 '''
 
+[[case]]
+name = "r408_circle"
+rule = "R408"
+note = "toml_writer's `TomlWrite` and `WriteTomlValue`, and serde's `Serializer` and `Serialize`, are such a pair."
+init = "builds"
+proved = "refused"
+src = '''
+pub trait Value {
+    fn write<S: Sink>(&self, sink: &mut S);
+}
+
+pub trait Sink {
+    fn byte(&mut self, byte: u8);
+
+    fn value<V: Value>(&mut self, value: &V) {
+        value.write(self)
+    }
+}
+
+impl Value for u8 {
+    fn write<S: Sink>(&self, sink: &mut S) {
+        sink.byte(*self)
+    }
+}
+
+impl<V: Value> Value for Vec<V> {
+    fn write<S: Sink>(&self, sink: &mut S) {
+        for value in self {
+            sink.value(value)
+        }
+    }
+}
+'''
+
+[[case]]
+name = "r408_function"
+rule = "R408"
+init = "builds"
+proved = "refused"
+src = '''
+pub trait Value {
+    fn write(&self, sink: &mut impl Sink);
+}
+
+pub trait Sink {
+    fn byte(&mut self, byte: u8);
+    fn value(&mut self, value: &impl Value);
+}
+
+fn twice<S: Sink>(byte: u8, sink: &mut S) {
+    sink.byte(byte);
+    sink.byte(byte);
+}
+
+impl Value for u8 {
+    fn write(&self, sink: &mut impl Sink) {
+        twice(*self, sink)
+    }
+}
+'''
+
+[[case]]
+name = "r408_own_trait"
+rule = "R408"
+control = true
+note = "The fix: `value` in a trait of its own, which nothing in the circle names as a bound."
+init = "builds"
+proved = "builds"
+src = '''
+pub trait Value {
+    fn write<S: Sink>(&self, sink: &mut S);
+}
+
+pub trait Sink {
+    fn byte(&mut self, byte: u8);
+}
+
+pub trait SinkExt: Sink {
+    fn value<V: Value>(&mut self, value: &V);
+}
+
+impl<S: Sink> SinkExt for S {
+    fn value<V: Value>(&mut self, value: &V) {
+        value.write(self)
+    }
+}
+
+impl Value for u8 {
+    fn write<S: Sink>(&self, sink: &mut S) {
+        sink.byte(*self)
+    }
+}
+
+impl<V: Value> Value for Vec<V> {
+    fn write<S: Sink>(&self, sink: &mut S) {
+        for value in self {
+            sink.value(value)
+        }
+    }
+}
+'''
+
+[[case]]
+name = "r409_cell"
+rule = "R409"
+init = "builds"
+proved = "refused"
+src = '''
+use std::cell::UnsafeCell;
+
+pub struct Slot {
+    value: UnsafeCell<u32>,
+}
+
+unsafe impl Sync for Slot {}
+
+pub static SLOT: Slot = Slot { value: UnsafeCell::new(1) };
+'''
+
+[[case]]
+name = "r409_library_types"
+rule = "R409"
+control = true
+init = "builds"
+proved = "builds"
+src = '''
+use std::sync::atomic::AtomicU32;
+use std::sync::{Mutex, OnceLock};
+
+pub struct Counts {
+    pub first: AtomicU32,
+    pub second: AtomicU32,
+}
+
+pub static COUNTS: Counts = Counts { first: AtomicU32::new(0), second: AtomicU32::new(0) };
+
+pub static NAMES: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+pub static FIRST: OnceLock<u32> = OnceLock::new();
+'''
+
+[[case]]
+name = "r410_pointer"
+rule = "R410"
+init = "builds"
+proved = "refused"
+src = '''
+pub struct Link(pub *const u8);
+
+pub const END: Link = Link(std::ptr::null());
+'''
+
+[[case]]
+name = "r410_uninit"
+rule = "R410"
+init = "builds"
+proved = "refused"
+src = '''
+use std::mem::MaybeUninit;
+
+pub const EMPTY: [MaybeUninit<u8>; 4] = [MaybeUninit::uninit(); 4];
+'''
+
+[[case]]
+name = "r410_function"
+rule = "R410"
+control = true
+init = "builds"
+proved = "builds"
+src = '''
+pub struct Link(pub *const u8);
+
+pub const fn end() -> Link {
+    Link(std::ptr::null())
+}
+
+pub fn is_end(link: &Link) -> bool {
+    link.0.is_null()
+}
+'''
+
+[[case]]
+name = "r411_addr_of"
+rule = "R411"
+note = "foldhash seeds itself with the address of a variable."
+init = "builds"
+proved = "refused"
+src = '''
+pub fn seed(start: u64) -> usize {
+    std::ptr::addr_of!(start) as usize
+}
+'''
+
+[[case]]
+name = "r411_raw_borrow"
+rule = "R411"
+init = "builds"
+proved = "refused"
+src = '''
+pub fn seed(start: u64) -> usize {
+    (&raw const start) as usize
+}
+'''
+
+[[case]]
+name = "r411_exclusive"
+rule = "R411"
+init = "builds"
+proved = "refused"
+src = '''
+pub fn pointer(value: &mut u8) -> *mut u8 {
+    value as *mut u8
+}
+'''
+
+[[case]]
+name = "r411_number"
+rule = "R411"
+init = "builds"
+proved = "refused"
+src = '''
+pub fn pointer() -> *const u8 {
+    0 as *const u8
+}
+'''
+
+[[case]]
+name = "r411_proved"
+rule = "R411"
+control = true
+init = "builds"
+proved = "builds"
+src = '''
+pub fn seed(start: u64) -> usize {
+    &start as *const u64 as usize
+}
+
+pub fn shared(value: &u8) -> *const u8 {
+    std::ptr::from_ref(value)
+}
+
+pub fn exclusive(value: &mut u8) -> *mut u8 {
+    std::ptr::from_mut(value)
+}
+
+pub fn nowhere() -> *const u8 {
+    std::ptr::null()
+}
+
+pub fn same(a: &u8, b: &u8) -> bool {
+    std::ptr::eq(a, b)
+}
+'''
+
+[[case]]
+name = "r412_file"
+rule = "R412"
+init = "builds"
+proved = "refused"
+src = '''
+use std::cell::RefCell;
+use std::fs::File;
+
+thread_local! {
+    static LOG: RefCell<Option<File>> = const { RefCell::new(None) };
+}
+
+pub fn is_open() -> bool {
+    LOG.with(|log| log.borrow().is_some())
+}
+'''
+
+[[case]]
+name = "r412_boxed"
+rule = "R412"
+init = "builds"
+proved = "refused"
+src = '''
+use std::cell::RefCell;
+
+struct Hooks {
+    first: Option<Box<dyn Fn()>>,
+}
+
+thread_local! {
+    static HOOKS: RefCell<Hooks> = const { RefCell::new(Hooks { first: None }) };
+}
+
+pub fn is_set() -> bool {
+    HOOKS.with(|hooks| hooks.borrow().first.is_some())
+}
+'''
+
+[[case]]
+name = "r412_function"
+rule = "R412"
+init = "builds"
+proved = "refused"
+src = '''
+use std::cell::Cell;
+
+thread_local! {
+    static HOOK: Cell<Option<fn()>> = const { Cell::new(None) };
+}
+
+pub fn is_set() -> bool {
+    HOOK.with(|hook| hook.get().is_some())
+}
+'''
+
+[[case]]
+name = "r412_in_a_struct"
+rule = "R412"
+control = true
+init = "builds"
+proved = "builds"
+src = '''
+use std::cell::{Cell, RefCell};
+
+#[derive(Clone, Copy)]
+struct Hook {
+    call: Option<fn()>,
+}
+
+thread_local! {
+    static HOOK: Cell<Hook> = const { Cell::new(Hook { call: None }) };
+    static LINES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+pub fn is_set() -> bool {
+    HOOK.with(|hook| hook.get().call.is_some()) && LINES.with(|lines| lines.borrow().is_empty())
+}
+'''
+
+[[case]]
+name = "r413_vec"
+rule = "R413"
+init = "builds"
+proved = "refused"
+src = '''
+pub fn buckets() -> [Vec<u32>; 4] {
+    [const { Vec::new() }; 4]
+}
+'''
+
+[[case]]
+name = "r413_named"
+rule = "R413"
+init = "builds"
+proved = "refused"
+src = '''
+pub fn buckets() -> [Vec<u32>; 4] {
+    const EMPTY: Vec<u32> = Vec::new();
+    [EMPTY; 4]
+}
+'''
+
+[[case]]
+name = "r413_from_fn"
+rule = "R413"
+control = true
+init = "builds"
+proved = "builds"
+src = '''
+use std::sync::Mutex;
+use std::sync::atomic::AtomicU32;
+
+pub static SHARED: [Mutex<Vec<u32>>; 2] = [const { Mutex::new(Vec::new()) }; 2];
+
+pub fn buckets() -> [Vec<u32>; 4] {
+    std::array::from_fn(|_| Vec::new())
+}
+
+pub fn counts() -> [AtomicU32; 4] {
+    [const { AtomicU32::new(0) }; 4]
+}
+
+pub fn slots() -> [Option<Vec<u32>>; 4] {
+    [const { None }; 4]
+}
+'''
+
+[[case]]
+name = "r414_field"
+rule = "R414"
+note = "zmij keeps such a constant in a type."
+init = "builds"
+proved = "refused"
+src = '''
+pub struct Mask<const BITS: u64>;
+
+const HIGH: u64 = 1 << 40;
+
+pub struct Masks {
+    pub first: Mask<{ (1 << 63) + 6 }>,
+    pub second: Option<Mask<HIGH>>,
+}
+'''
+
+[[case]]
+name = "r414_closure"
+rule = "R414"
+init = "builds"
+proved = "refused"
+src = '''
+pub struct Mask<const BITS: u64>;
+
+pub fn count() -> u32 {
+    let one = |_: &Mask<5_000_000_000>| 1;
+    one(&Mask)
+}
+'''
+
+[[case]]
+name = "r414_generic"
+rule = "R414"
+control = true
+init = "builds"
+proved = "builds"
+src = '''
+pub struct Mask<const BITS: u64>;
+
+pub struct Masks<const BITS: u64> {
+    pub first: Mask<BITS>,
+    pub second: Mask<4_294_967_295>,
+}
+
+pub struct Borrowed<'a> {
+    pub mask: &'a Mask<5_000_000_000>,
+}
+
+pub struct Shift<const BY: i32>;
+
+pub struct Shifts {
+    pub back: Shift<-1>,
+}
+
+pub fn first(masks: &Masks<5_000_000_000>) -> &Mask<5_000_000_000> {
+    &masks.first
+}
+'''
+
 # ---- Settings for the Bazel rule ------------------------------------------
 
 [[case]]
@@ -3217,6 +3918,44 @@ static COUNT: AtomicUsize = AtomicUsize::new(0);
 pub fn next() -> usize {
     COUNT.fetch_add(1, Ordering::Relaxed)
 }
+'''
+
+[[case]]
+name = "r503_table"
+rule = "R503"
+note = "regex-syntax has nine such tables."
+plain = "builds"
+bare = "refused"
+init = "builds"
+proved = "builds"
+src = '''
+type Range = (char, char);
+
+const LOWER: &[Range] = &[('a', 'z')];
+
+const DIGIT: &'static [Range] = &[('0', '9')];
+
+pub const BY_NAME: &[(&str, &[Range])] = &[("digit", DIGIT), ("lower", LOWER)];
+'''
+
+[[case]]
+name = "r503_plain_table"
+rule = "R503"
+control = true
+note = "Numbers by name, slices in place and an array that nothing borrows need no setting."
+plain = "builds"
+bare = "builds"
+proved = "builds"
+src = '''
+const FIRST: u32 = 1;
+
+const NAME: &str = "first";
+
+pub const NUMBERS: &[u32] = &[FIRST, 2];
+
+pub const BY_NAME: &[(&str, &[u32])] = &[("one", &[1]), ("two", &[1, 2])];
+
+pub const NAMES: [&str; 1] = [NAME];
 '''
 
 [[case]]
@@ -3542,6 +4281,35 @@ pub fn named(text: Option<&str>) -> Option<String> {
 
 pub fn text(text: Option<&String>) -> Option<&str> {
     text.map(String::as_str)
+}
+'''
+
+[[case]]
+name = "r611_field"
+rule = "R611"
+plain = "refused"
+src = '''
+pub struct Letter {
+    pub byte: u8,
+}
+
+pub fn shown(letter: &Letter) -> Option<char> {
+    char::try_from(letter.byte).ok()
+}
+'''
+
+[[case]]
+name = "r611_from"
+rule = "R611"
+control = true
+plain = "builds"
+src = '''
+pub struct Letter {
+    pub byte: u8,
+}
+
+pub fn shown(letter: &Letter) -> char {
+    char::from(letter.byte)
 }
 '''
 

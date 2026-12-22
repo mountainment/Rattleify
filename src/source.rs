@@ -16,6 +16,14 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{Attribute, Expr, ForeignItem, ImplItem, Item, Lit, Meta, Token, TraitItem, UseTree};
 
+mod body;
+mod facts;
+mod refused;
+mod unproved;
+
+use body::{Body, Module};
+use facts::Facts;
+
 /// The derives that need no procedural macro: Rust's own, and Rattle's `Drop`.
 pub const BUILTIN_DERIVES: &[&str] = &[
     "Clone",
@@ -252,8 +260,10 @@ fn scan_from(crate_dir: &Path, starts: &[Start], roots: usize) -> Scan {
     }
 
     let mut declared = Declared::default();
+    let mut facts = Facts::default();
     for loaded in &loader.loaded {
         declared.visit_file(&loaded.file);
+        facts.visit_file(&loaded.file);
     }
 
     let mut scan = Scan {
@@ -279,26 +289,15 @@ fn scan_from(crate_dir: &Path, starts: &[Start], roots: usize) -> Scan {
             scan.stats.erased_items += 1;
             continue;
         }
-        let mut checker = Checker {
-            file: &loaded.shown,
-            scopes: vec![loaded.scope.inside(&gate)],
-            macros: &loader.macros,
-            findings: Vec::new(),
-            erased: 0,
-            env_names: Vec::new(),
-            needs_const_eval: false,
-            tests: 0,
-            std_hashes: std_hashes(&loaded.file),
-            std_names: std_names(&loaded.file),
-            declared: &declared,
-            functions: Vec::new(),
-            params: Vec::new(),
-            frames: Vec::new(),
-            foreign: foreign_names(&loaded.file),
-            imported: Imported::of(&loaded.file),
-            functions_here: FreeFunctions::of(&loaded.file),
-            depth: loaded.depth,
-        };
+        let mut checker = Checker::new(
+            &loaded.shown,
+            &loaded.file,
+            &loader.macros,
+            &declared,
+            &facts,
+        );
+        checker.scopes = vec![loaded.scope.inside(&gate)];
+        checker.depth = loaded.depth;
         checker.visit_file(&loaded.file);
         scan.tests[loaded.root] += checker.tests;
         scan.findings.append(&mut checker.findings);
@@ -531,6 +530,21 @@ fn unwrap(meta: Meta, when: Option<String>, flat: &mut Vec<Flat>) {
     flat.push(Flat { meta, when });
 }
 
+/// The last name of each derive among some attributes.
+fn derived(flat: &[Flat]) -> Vec<String> {
+    let parser = Punctuated::<syn::Path, Token![,]>::parse_terminated;
+    flat.iter()
+        .filter_map(|attr| match &attr.meta {
+            Meta::List(list) if list.path.is_ident("derive") => {
+                syn::parse::Parser::parse2(parser, list.tokens.clone()).ok()
+            }
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|path| path.segments.last().map(|last| last.ident.to_string()))
+        .collect()
+}
+
 fn has(flat: &[Flat], name: &str) -> bool {
     flat.iter().any(|attr| attr.meta.path().is_ident(name))
 }
@@ -606,6 +620,15 @@ struct Checker<'a> {
     functions_here: HashSet<String>,
     /// How many folders the file lies below the crate root's, if it is inside that.
     depth: Option<usize>,
+    facts: &'a Facts,
+    /// The functions around the code, outermost first.
+    bodies: Vec<Body>,
+    /// The modules of this file around the code, outermost first.
+    modules: Vec<Module>,
+    /// How many `unsafe` blocks are around the code.
+    unsafe_blocks: usize,
+    /// The code is a static's first value.
+    in_static: bool,
 }
 
 /// What an item around the code being checked declares: a function, an impl or a trait.
@@ -617,6 +640,12 @@ struct Frame {
     owner: Option<Owner>,
     /// One of its bounds could suggest a type where a number's default decides it.
     contest: bool,
+    /// The trait that it declares or implements.
+    of: Option<String>,
+    /// The name of the type that an impl is for.
+    self_name: Option<String>,
+    /// It is an impl for `str` or a slice that Rattle takes.
+    for_text: bool,
 }
 
 /// The item that `Self` belongs to.
@@ -635,6 +664,42 @@ enum SelfCounts {
     Always,
     /// Not as the start of a path, as in `Self::LIMIT`, which may be a plain constant.
     UnlessPath,
+}
+
+impl<'a> Checker<'a> {
+    fn new(
+        shown: &'a str,
+        file: &syn::File,
+        macros: &'a HashSet<String>,
+        declared: &'a Declared,
+        facts: &'a Facts,
+    ) -> Checker<'a> {
+        Checker {
+            file: shown,
+            scopes: vec![Scope::default()],
+            macros,
+            findings: Vec::new(),
+            erased: 0,
+            env_names: Vec::new(),
+            needs_const_eval: false,
+            tests: 0,
+            std_hashes: std_hashes(file),
+            std_names: std_names(file),
+            declared,
+            functions: Vec::new(),
+            params: Vec::new(),
+            frames: Vec::new(),
+            foreign: foreign_names(file),
+            imported: Imported::of(file),
+            functions_here: FreeFunctions::of(file),
+            depth: Some(0),
+            facts,
+            bodies: Vec::new(),
+            modules: vec![Module::of(&file.items)],
+            unsafe_blocks: 0,
+            in_static: false,
+        }
+    }
 }
 
 impl Checker<'_> {
@@ -791,10 +856,25 @@ impl Checker<'_> {
         }
     }
 
+    /// Checks the types of a struct's or an enum's fields.
+    fn fields<'f>(
+        &mut self,
+        attrs: &[Attribute],
+        fields: impl Iterator<Item = &'f syn::Field> + Clone,
+    ) {
+        self.derived_fields(attrs, fields.clone());
+        for field in fields {
+            if !cfg::gate(&field.attrs).erased {
+                self.wide_arguments(&field.ty, false);
+            }
+        }
+    }
+
     fn function(&mut self, attrs: &[Attribute], signature: &syn::Signature) {
         let flat = flatten(attrs);
         self.attribute_macros(&flat);
-        if is_test(&flat) {
+        // Rattle's runner takes no `#[bench]`.
+        if is_test(&flat) && !has(&flat, "bench") {
             self.tests += 1;
         }
         let name = &signature.ident;
@@ -982,17 +1062,20 @@ impl Checker<'_> {
             );
         }
         if matches!(own, Some(Sizeless::Str | Sizeless::Slice)) {
-            // Rattle takes one only of a trait that this crate declares, with no associated type.
-            let has_type = node
-                .items
-                .iter()
-                .any(|item| matches!(item, ImplItem::Type(_)));
-            let rule = match self.declared.traits.get(&name) {
-                Some(false) if !has_type => "R602",
-                _ => "R120",
+            let rule = match self.takes_for_text(&name, node) {
+                true => "R602",
+                false => "R120",
             };
             self.report(rule, format!("`{header}`"), node.self_ty.span());
         }
+    }
+
+    /// Whether Rattle takes this impl of a trait for `str` or a slice: only of a trait that
+    /// this crate declares, with no associated type.
+    fn takes_for_text(&self, name: &str, node: &syn::ItemImpl) -> bool {
+        let mut items = node.items.iter();
+        self.declared.traits.get(name) == Some(&false)
+            && !items.any(|item| matches!(item, ImplItem::Type(_)))
     }
 
     /// Says whether a type is one that has no size. A crate can have its own `OsStr`,
@@ -1102,7 +1185,7 @@ impl Checker<'_> {
     fn initializer(&mut self, kind: &str, name: &Ident, expr: &Expr) {
         let mut calls = Calls(false);
         calls.visit_expr(expr);
-        if calls.0 {
+        if calls.0 || self.borrows_named_text(expr) {
             self.needs_const_eval = true;
             self.report("R503", format!("`{kind} {name}`"), name.span());
         }
@@ -1128,10 +1211,12 @@ impl Checker<'_> {
                 }
                 self.attribute_macros(&flat);
                 self.initializer("static", &node.ident, &node.expr);
+                self.static_with_cell(node);
             }
             Item::Const(node) => {
                 self.attribute_macros(&flatten(&node.attrs));
                 self.initializer("const", &node.ident, &node.expr);
+                self.constant_with_pointer(&node.ident, &node.ty);
             }
             Item::Union(node) => {
                 self.report(
@@ -1141,8 +1226,15 @@ impl Checker<'_> {
                 );
                 self.data_type(&node.attrs, false);
             }
-            Item::Struct(node) => self.data_type(&node.attrs, false),
-            Item::Enum(node) => self.data_type(&node.attrs, true),
+            Item::Struct(node) => {
+                self.data_type(&node.attrs, false);
+                self.fields(&node.attrs, node.fields.iter());
+            }
+            Item::Enum(node) => {
+                self.data_type(&node.attrs, true);
+                let fields = node.variants.iter().flat_map(|variant| &variant.fields);
+                self.fields(&node.attrs, fields);
+            }
             Item::ForeignMod(node) => self.foreign_block(node),
             Item::Fn(node) => self.function(&node.attrs, &node.sig),
             Item::Impl(node) => {
@@ -1457,6 +1549,11 @@ impl Checker<'_> {
                 );
                 self.report("R610", message, path.span());
             }
+            if let Expr::Path(path) = peeled(argument)
+                && path_text(&path.path) == "char::try_from"
+            {
+                self.report("R611", "`char::try_from` as a function", path.span());
+            }
         }
     }
 
@@ -1487,7 +1584,7 @@ impl Checker<'_> {
     fn inside(
         &mut self,
         generics: Option<&syn::Generics>,
-        function: Option<&syn::Signature>,
+        function: Option<(&syn::Signature, Option<&syn::Block>)>,
         owner: Option<&Item>,
         check: impl FnOnce(&mut Self),
     ) {
@@ -1499,9 +1596,22 @@ impl Checker<'_> {
                     let open =
                         mentions(node.self_ty.to_token_stream(), &frame.names, SelfCounts::No);
                     frame.owner = Some(Owner::Impl { open });
+                    let last =
+                        |path: &syn::Path| path.segments.last().map(|it| it.ident.to_string());
+                    frame.of = node.trait_.as_ref().and_then(|(path, _)| last(path));
+                    if let syn::Type::Path(own) = &*node.self_ty {
+                        frame.self_name = last(&own.path);
+                    }
+                    let own = self.sizeless(&node.self_ty);
+                    frame.for_text = matches!(own, Some(Sizeless::Str | Sizeless::Slice))
+                        && frame
+                            .of
+                            .as_ref()
+                            .is_some_and(|of| self.takes_for_text(of, node));
                 }
                 Some(Item::Trait(node)) => {
                     frame.owner = Some(Owner::Trait);
+                    frame.of = Some(node.ident.to_string());
                     // In a trait, `Self: Trait` is a bound in scope too.
                     frame.contest |= self.declared.contests(&node.ident.to_string());
                 }
@@ -1509,12 +1619,26 @@ impl Checker<'_> {
             }
             self.frames.push(frame);
         }
-        if let Some(signature) = function {
+        if let Some((signature, block)) = function {
             self.functions.push(signature.fn_token.span().start().line);
+            // A function in an impl or a trait has that around it. A free one has itself.
+            let of = match owner {
+                Some(_) => None,
+                None => self.frames.iter().rev().find(|frame| frame.owner.is_some()),
+            };
+            // Rattle takes the methods of an impl for `str` or a slice as plain functions.
+            let of = of
+                .filter(|frame| !frame.for_text)
+                .and_then(|frame| frame.of.clone());
+            let body = Body::of(signature, block, of, |expr| self.names_function(expr));
+            self.bodies.push(body);
         }
+        let unsafe_blocks = std::mem::take(&mut self.unsafe_blocks);
         check(self);
+        self.unsafe_blocks = unsafe_blocks;
         if function.is_some() {
             self.functions.pop();
+            self.bodies.pop();
         }
         if generics.is_some() {
             self.params.pop();
@@ -1550,6 +1674,7 @@ impl Checker<'_> {
             names,
             owner: None,
             contest,
+            ..Frame::default()
         }
     }
 
@@ -1594,9 +1719,10 @@ impl Checker<'_> {
 
     /// Reports a constant that depends on a parameter of the impl or the trait around it.
     /// A value that only forwards a parameter's constant, or a const parameter, is taken.
-    fn dependent_const(&mut self, name: &Ident, ty: &syn::Type, value: Option<&Expr>) {
+    /// Says whether it did.
+    fn dependent_const(&mut self, name: &Ident, ty: &syn::Type, value: Option<&Expr>) -> bool {
         let (Some(frame), Some(value)) = (self.frames.last(), value) else {
-            return;
+            return false;
         };
         let names = &frame.names;
         let (depends, place) = match frame.owner {
@@ -1623,11 +1749,12 @@ impl Checker<'_> {
                         || mentions(value.to_token_stream(), names, in_value));
                 (depends, "in a generic impl")
             }
-            _ => return,
+            _ => return false,
         };
         if depends {
             self.report("R125", format!("`const {name}` {place}"), name.span());
         }
+        depends
     }
 
     /// Reports a number with no suffix that a call hands to a generic function of a type
@@ -1695,6 +1822,16 @@ impl Checker<'_> {
             "thread_local" => {
                 self.needs_const_eval = true;
                 self.report("R502", "`thread_local!`", span);
+                if !in_rules {
+                    self.local_keys(tokens);
+                    self.key_types(tokens);
+                }
+            }
+            "addr_of" | "addr_of_mut" if !in_rules => {
+                if let Ok(place) = syn::parse2::<Expr>(tokens.clone()) {
+                    let text = format!("{name}!({})", shown(&place));
+                    self.raw_borrow(&place, name == "addr_of_mut", &text, span);
+                }
             }
             "env" | "option_env" => {
                 let parser = Punctuated::<Expr, Token![,]>::parse_terminated;
@@ -2171,6 +2308,8 @@ struct Imported {
     library: HashMap<String, Vec<String>>,
     /// From anywhere else, the crate itself included.
     elsewhere: HashSet<String>,
+    /// Those of them that don't come by `crate`, `self` or `super`.
+    outside: HashSet<String>,
     /// Something in the file is about the library's `Pin`.
     pin: bool,
 }
@@ -2215,7 +2354,12 @@ impl Imported {
                     self.library.insert(alias, below.to_vec());
                 }
             }
-            _ => {
+            first => {
+                let ours =
+                    |(first, _): (&String, _)| matches!(first.as_str(), "crate" | "self" | "super");
+                if !first.is_some_and(ours) {
+                    self.outside.insert(alias.clone());
+                }
                 self.elsewhere.insert(alias);
             }
         }
@@ -2279,20 +2423,22 @@ impl<'ast> Visit<'ast> for FreeFunctions {
 
     // A macro can bind any name that it is given.
     fn visit_macro(&mut self, node: &'ast syn::Macro) {
-        fn read(tokens: TokenStream, names: &mut HashSet<String>) {
-            let mut after_let = false;
-            for tree in tokens {
-                match tree {
-                    TokenTree::Ident(name) if name == "let" || name == "mut" => after_let = true,
-                    TokenTree::Ident(name) if std::mem::take(&mut after_let) => {
-                        names.insert(name.to_string());
-                    }
-                    TokenTree::Group(group) => read(group.stream(), names),
-                    _ => after_let = false,
-                }
-            }
+        bound_in(node.tokens.clone(), &mut |name| {
+            self.others.insert(name);
+        });
+    }
+}
+
+/// Finds the names that a macro's tokens bind with a `let`.
+fn bound_in(tokens: TokenStream, found: &mut dyn FnMut(String)) {
+    let mut after_let = false;
+    for tree in tokens {
+        match tree {
+            TokenTree::Ident(name) if name == "let" || name == "mut" => after_let = true,
+            TokenTree::Ident(name) if std::mem::take(&mut after_let) => found(name.to_string()),
+            TokenTree::Group(group) => bound_in(group.stream(), found),
+            _ => after_let = false,
         }
-        read(node.tokens.clone(), &mut self.others);
     }
 }
 
@@ -2889,14 +3035,27 @@ impl<'ast> Visit<'ast> for Checker<'_> {
         }
         self.item(item);
         let (generics, function) = match item {
-            Item::Fn(node) => (Some(&node.sig.generics), Some(&node.sig)),
+            Item::Fn(node) => (
+                Some(&node.sig.generics),
+                Some((&node.sig, Some(&*node.block))),
+            ),
             Item::Impl(node) => (Some(&node.generics), None),
             Item::Trait(node) => (Some(&node.generics), None),
             _ => (None, None),
         };
+        if let Item::Mod(node) = item
+            && let Some((_, items)) = &node.content
+        {
+            self.modules.push(Module::of(items));
+        }
+        let in_static = std::mem::replace(&mut self.in_static, matches!(item, Item::Static(_)));
         self.inside(generics, function, Some(item), |checker| {
             visit::visit_item(checker, item)
         });
+        self.in_static = in_static;
+        if matches!(item, Item::Mod(node) if node.content.is_some()) {
+            self.modules.pop();
+        }
         self.leave();
     }
 
@@ -2915,16 +3074,18 @@ impl<'ast> Visit<'ast> for Checker<'_> {
             ImplItem::Fn(node) => self.function(&node.attrs, &node.sig),
             ImplItem::Const(node) => {
                 self.initializer("const", &node.ident, &node.expr);
-                self.dependent_const(&node.ident, &node.ty, Some(&node.expr));
+                if !self.dependent_const(&node.ident, &node.ty, Some(&node.expr)) {
+                    self.constant_with_pointer(&node.ident, &node.ty);
+                }
             }
             _ => {}
         }
-        let signature = match item {
-            ImplItem::Fn(node) => Some(&node.sig),
+        let function = match item {
+            ImplItem::Fn(node) => Some((&node.sig, Some(&node.block))),
             _ => None,
         };
-        let generics = signature.map(|signature| &signature.generics);
-        self.inside(generics, signature, None, |checker| {
+        let generics = function.map(|(signature, _)| &signature.generics);
+        self.inside(generics, function, None, |checker| {
             visit::visit_impl_item(checker, item)
         });
         self.leave();
@@ -2945,12 +3106,12 @@ impl<'ast> Visit<'ast> for Checker<'_> {
             let value = node.default.as_ref().map(|(_, value)| value);
             self.dependent_const(&node.ident, &node.ty, value);
         }
-        let signature = match item {
-            TraitItem::Fn(node) => Some(&node.sig),
+        let function = match item {
+            TraitItem::Fn(node) => Some((&node.sig, node.default.as_ref())),
             _ => None,
         };
-        let generics = signature.map(|signature| &signature.generics);
-        self.inside(generics, signature, None, |checker| {
+        let generics = function.map(|(signature, _)| &signature.generics);
+        self.inside(generics, function, None, |checker| {
             visit::visit_trait_item(checker, item)
         });
         self.leave();
@@ -2983,7 +3144,9 @@ impl<'ast> Visit<'ast> for Checker<'_> {
         if !only_casts_float(&node.block) {
             self.report("R401", "`unsafe` block", node.unsafe_token.span());
         }
+        self.unsafe_blocks += 1;
         visit::visit_expr_unsafe(self, node);
+        self.unsafe_blocks -= 1;
     }
 
     fn visit_expr_const(&mut self, node: &'ast syn::ExprConst) {
@@ -3005,8 +3168,53 @@ impl<'ast> Visit<'ast> for Checker<'_> {
         visit::visit_expr_const(self, node);
     }
 
+    fn visit_expr_repeat(&mut self, node: &'ast syn::ExprRepeat) {
+        self.repeat(node);
+        visit::visit_expr_repeat(self, node);
+    }
+
+    fn visit_expr_raw_addr(&mut self, node: &'ast syn::ExprRawAddr) {
+        let mutable = matches!(node.mutability, syn::PointerMutability::Mut(_));
+        self.raw_borrow(&node.expr, mutable, &shown(node), node.and_token.span());
+        visit::visit_expr_raw_addr(self, node);
+    }
+
+    fn visit_expr_closure(&mut self, node: &'ast syn::ExprClosure) {
+        for input in &node.inputs {
+            if let syn::Pat::Type(input) = input {
+                self.wide_arguments(&input.ty, true);
+            }
+        }
+        visit::visit_expr_closure(self, node);
+    }
+
+    fn visit_type_path(&mut self, node: &'ast syn::TypePath) {
+        if self.through_text(node.qself.as_ref(), &node.path, 0) {
+            self.report("R135", format!("`{}`", shown(node)), node.span());
+        }
+        visit::visit_type_path(self, node);
+    }
+
+    fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
+        if self.through_text(node.qself.as_ref(), &node.path, 1) {
+            self.report("R135", format!("`{}`", shown(node)), node.span());
+        }
+        visit::visit_expr_path(self, node);
+    }
+
+    fn visit_const_param(&mut self, node: &'ast syn::ConstParam) {
+        if matches!(&node.ty, syn::Type::Path(ty) if ty.path.is_ident("u128") || ty.path.is_ident("i128"))
+        {
+            let message = format!("`const {}: {}`", node.ident, shown(&node.ty));
+            self.report("R136", message, node.ident.span());
+        }
+        visit::visit_const_param(self, node);
+    }
+
     fn visit_expr_call(&mut self, node: &'ast syn::ExprCall) {
         self.functions_given(&node.args);
+        self.try_from_call(node);
+        self.trait_loop_by_call(node);
         // `Box::leak(list.into_boxed_slice())`: the argument says what the `Box` holds.
         if let Expr::Path(callee) = peeled(&node.func)
             && let [.., of, last] = &callee.path.segments.iter().collect::<Vec<_>>()[..]
@@ -3055,8 +3263,12 @@ impl<'ast> Visit<'ast> for Checker<'_> {
             if ty.path.get_ident().is_some_and(|ty| ty != "str" && is_primitive(&ty.to_string())));
         let through_type =
             matches!(from, Expr::Cast(first) if matches!(&*first.ty, syn::Type::FnPtr(_)));
-        if (to_pointer || to_number) && (through_type || self.names_function(from)) {
+        let function = through_type || self.names_function(from) || self.holds_function(from);
+        if (to_pointer || to_number) && function {
             self.report("R130", format!("`{}`", shown(node)), node.as_token.span());
+        }
+        if to_pointer {
+            self.cast_to_pointer(node);
         }
         if to_pointer
             && let Expr::Call(call) = from
@@ -3131,6 +3343,7 @@ impl<'ast> Visit<'ast> for Checker<'_> {
             self.open_numbers(format!("self.{name}"), &node.method, &node.args);
         }
         self.functions_given(&node.args);
+        self.trait_loop_by_method(node);
         match name.as_str() {
             "wait_timeout" | "wait_timeout_while" | "wait_timeout_ms" => {
                 self.report(
@@ -3224,6 +3437,10 @@ impl<'ast> Visit<'ast> for Checker<'_> {
             .last()
             .map(|segment| segment.ident.to_string())
             .unwrap_or_default();
+        // How many tests such a call makes doesn't matter, but that it makes one does.
+        if self.facts.makes_tests(&name) {
+            self.tests += 1;
+        }
         self.macro_call(&name, node.path.span(), &node.tokens, false);
         let path: Vec<String> = node
             .path
@@ -3288,26 +3505,9 @@ mod tests {
             .collect();
         let mut declared = Declared::default();
         declared.visit_file(&file);
-        let mut checker = Checker {
-            file: "src/lib.rs",
-            scopes: vec![Scope::default()],
-            macros: &macros,
-            findings: Vec::new(),
-            erased: 0,
-            env_names: Vec::new(),
-            needs_const_eval: false,
-            tests: 0,
-            std_hashes: std_hashes(&file),
-            std_names: std_names(&file),
-            declared: &declared,
-            functions: Vec::new(),
-            params: Vec::new(),
-            frames: Vec::new(),
-            foreign: foreign_names(&file),
-            imported: Imported::of(&file),
-            functions_here: FreeFunctions::of(&file),
-            depth: Some(0),
-        };
+        let mut facts = Facts::default();
+        facts.visit_file(&file);
+        let mut checker = Checker::new("src/lib.rs", &file, &macros, &declared, &facts);
         checker.visit_file(&file);
         (checker.findings, checker.erased)
     }
@@ -4500,5 +4700,137 @@ mod tests {
             [""; 0]
         );
         assert_eq!(rules(call), [""; 0]);
+    }
+
+    #[test]
+    fn a_type_of_another_module_in_a_thread_local() {
+        let local = "thread_local! { static COUNT: Cell<u32> = const { Cell::new(0) }; }";
+        let outside = format!("use std::cell::Cell; fn f() {{ {local} }}");
+        let inside = format!("fn f() {{ use std::cell::Cell; {local} }}");
+        assert_eq!(rules(&inside), ["R502", "R134"]);
+        assert_eq!(rules(&outside), ["R502"]);
+        let whole_path = inside.replace("COUNT: Cell", "COUNT: std::cell::Cell");
+        assert_eq!(rules(&whole_path), ["R502"]);
+    }
+
+    #[test]
+    fn what_a_trait_names_for_text() {
+        // An impl for `str` is something to look at, whatever it says.
+        assert_eq!(
+            rules(
+                "trait T: ToOwned { fn f(&self) -> Self::Owned; } impl T for str { fn f(&self) -> Self::Owned { loop {} } }"
+            ),
+            ["R602", "R135"]
+        );
+        each(
+            "R135",
+            &["fn f(x: &str) -> <str as ToOwned>::Owned { loop {} }"],
+        );
+        none(&[
+            "trait T { type O; fn f(&self) -> Self::O; } impl T for u8 { type O = u8; fn f(&self) -> Self::O { *self } }",
+            "fn f(x: &str) -> <&str as ToOwned>::Owned { x }",
+        ]);
+    }
+
+    #[test]
+    fn a_derive_over_a_field_that_lacks_the_trait() {
+        let cell = "use std::sync::OnceLock; #[derive(PartialEq)] struct A { x: OnceLock<u8> }";
+        each(
+            "R210",
+            &[cell, &cell.replace("OnceLock<u8> }", "Vec<OnceLock<u8>> }")],
+        );
+        none(&[
+            &cell.replace("PartialEq", "Debug"),
+            &cell.replace(
+                "use std::sync::OnceLock;",
+                "#[derive(PartialEq)] struct OnceLock<T>(T);",
+            ),
+            &cell.replace("OnceLock<u8> }", "std::marker::PhantomData<OnceLock<u8>> }"),
+        ]);
+    }
+
+    #[test]
+    fn a_conversion_that_only_from_gives() {
+        each(
+            "R211",
+            &[
+                "fn f(x: u8) -> bool { char::try_from(x).is_ok() }",
+                "struct A; impl From<u8> for A { fn from(_: u8) -> A { A } } fn f(x: u8) -> bool { A::try_from(x).is_ok() }",
+            ],
+        );
+        none(&[
+            "fn f(x: u32) -> bool { char::try_from(x).is_ok() }",
+            "fn f() -> bool { f64::try_from(0.5f32).is_ok() }",
+            "struct A; impl TryFrom<u8> for A { type Error = (); fn try_from(_: u8) -> Result<A, ()> { Ok(A) } } fn f(x: u8) -> bool { A::try_from(x).is_ok() }",
+        ]);
+        // The type of a field's value isn't in the function.
+        each(
+            "R611",
+            &["fn f(x: &S) -> bool { char::try_from(x.byte).is_ok() } struct S { byte: u8 }"],
+        );
+    }
+
+    #[test]
+    fn traits_whose_generic_methods_lead_back_to_each_other() {
+        let traits = "trait V { fn w<S: K>(&self, s: &mut S); } trait K { fn b(&mut self); fn v<T: V>(&mut self, x: &T); }";
+        let one = |body: &str| {
+            format!(
+                "{traits} struct A; impl V for A {{ fn w<S: K>(&self, s: &mut S) {{ {body} }} }}"
+            )
+        };
+        each("R408", &[&one("s.v(&A)")]);
+        none(&[&one("s.b()")]);
+        // `K`'s method isn't generic over a trait that leads back.
+        none(&[&one("s.v(&1)").replace("<T: V>", "<T: Copy>")]);
+    }
+
+    #[test]
+    fn values_that_only_a_proof_refuses() {
+        each(
+            "R411",
+            &[
+                "fn f(x: &mut u8) -> *mut u8 { x as *mut u8 }",
+                "fn f() -> *const u8 { 8 as *const u8 }",
+            ],
+        );
+        each(
+            "R413",
+            &["fn f() -> [Vec<u8>; 2] { [const { Vec::new() }; 2] }"],
+        );
+        each(
+            "R414",
+            &["struct M<const N: u64>; struct A { m: M<4294967296> }"],
+        );
+        none(&[
+            "fn f(x: &u8) -> *const u8 { x as *const u8 }",
+            "fn f() -> [u8; 2] { [const { 1 }; 2] }",
+            "struct M<const N: u64>; struct A { m: M<4294967295> }",
+            "struct M<const N: u64>; fn f(_: M<4294967296>) {}",
+        ]);
+        each("R136", &["struct M<const N: u128>;"]);
+        none(&["struct M<const N: usize>;"]);
+    }
+
+    /// How many tests a scan counts in a piece of source.
+    fn tests_in(source: &str) -> usize {
+        let file = syn::parse_file(source).expect("the test's source parses");
+        let mut facts = Facts::default();
+        facts.visit_file(&file);
+        let macros = HashSet::new();
+        let declared = Declared::default();
+        let mut checker = Checker::new("src/lib.rs", &file, &macros, &declared, &facts);
+        checker.visit_file(&file);
+        checker.tests
+    }
+
+    #[test]
+    fn tests_that_rattles_runner_would_run() {
+        assert_eq!(tests_in("#[test] fn f() {}"), 1);
+        assert_eq!(tests_in("#[bench] fn f(b: &mut Bencher) {}"), 0);
+        // heck writes its tests with a macro of its own.
+        let t = "macro_rules! t { ($t:ident) => { #[test] fn $t() {} }; }";
+        assert_eq!(tests_in(t), 0);
+        assert_eq!(tests_in(&format!("mod tests {{ {t} t!(one); }}")), 1);
+        assert_eq!(tests_in("macro_rules! t { () => {}; } t!();"), 0);
     }
 }

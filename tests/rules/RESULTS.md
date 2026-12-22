@@ -2,7 +2,7 @@
 
 Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 
-415 checks agree and 0 differ.
+532 checks agree and 0 differ.
 
 ## Every check
 
@@ -217,6 +217,8 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R130 | `r130_number` | plain build | refused | refused | yes |
 | R130 | `r130_pointer` | scan | reports it | reports it | yes |
 | R130 | `r130_pointer` | plain build | refused | refused | yes |
+| R130 | `r130_variable` | scan | reports it | reports it | yes |
+| R130 | `r130_variable` | plain build | refused | refused | yes |
 | R130 | `r130_fn_type` | scan | doesn't report it | doesn't report it | yes |
 | R130 | `r130_fn_type` | plain build | builds | builds | yes |
 | R131 | `r131_null` | scan | reports it | reports it | yes |
@@ -243,6 +245,23 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R133 | `r133_arc` | plain build | refused | refused | yes |
 | R133 | `r133_safe` | scan | doesn't report it | doesn't report it | yes |
 | R133 | `r133_safe` | plain build | builds | builds | yes |
+| R134 | `r134_local_use` | scan | reports it | reports it | yes |
+| R134 | `r134_local_use` | plain build | refused | refused | yes |
+| R134 | `r134_whole_path` | scan | doesn't report it | doesn't report it | yes |
+| R134 | `r134_whole_path` | init build | builds | builds | yes |
+| R134 | `r134_whole_path` | proved build | builds | builds | yes |
+| R135 | `r135_self` | scan | reports it | reports it | yes |
+| R135 | `r135_self` | plain build | refused | refused | yes |
+| R135 | `r135_projection` | scan | reports it | reports it | yes |
+| R135 | `r135_projection` | plain build | refused | refused | yes |
+| R135 | `r135_written_out` | scan | doesn't report it | doesn't report it | yes |
+| R135 | `r135_written_out` | init build | builds | builds | yes |
+| R135 | `r135_written_out` | proved build | builds | builds | yes |
+| R136 | `r136_u128` | scan | reports it | reports it | yes |
+| R136 | `r136_u128` | plain build | refused | refused | yes |
+| R136 | `r136_u64` | scan | doesn't report it | doesn't report it | yes |
+| R136 | `r136_u64` | init build | builds | builds | yes |
+| R136 | `r136_u64` | proved build | builds | builds | yes |
 | R201 | `r201_command` | scan | reports it | reports it | yes |
 | R201 | `r201_command` | plain build | refused | refused | yes |
 | R201 | `r201_stdio` | scan | reports it | reports it | yes |
@@ -313,6 +332,22 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R209 | `r209_rem_euclid` | plain build | refused | refused | yes |
 | R209 | `r209_there` | scan | doesn't report it | doesn't report it | yes |
 | R209 | `r209_there` | plain build | builds | builds | yes |
+| R210 | `r210_once_lock` | scan | reports it | reports it | yes |
+| R210 | `r210_once_lock` | plain build | refused | refused | yes |
+| R210 | `r210_poll` | scan | reports it | reports it | yes |
+| R210 | `r210_poll` | plain build | refused | refused | yes |
+| R210 | `r210_by_hand` | scan | doesn't report it | doesn't report it | yes |
+| R210 | `r210_by_hand` | init build | builds | builds | yes |
+| R210 | `r210_by_hand` | proved build | builds | builds | yes |
+| R211 | `r211_char` | scan | reports it | reports it | yes |
+| R211 | `r211_char` | plain build | refused | refused | yes |
+| R211 | `r211_own_type` | scan | reports it | reports it | yes |
+| R211 | `r211_own_type` | plain build | refused | refused | yes |
+| R211 | `r211_library_type` | scan | reports it | reports it | yes |
+| R211 | `r211_library_type` | plain build | refused | refused | yes |
+| R211 | `r211_from` | scan | doesn't report it | doesn't report it | yes |
+| R211 | `r211_from` | init build | builds | builds | yes |
+| R211 | `r211_from` | proved build | builds | builds | yes |
 | R301 | `r301_catch_unwind` | scan | reports it | reports it | yes |
 | R301 | `r301_catch_unwind` | plain build | builds | builds | yes |
 | R301 | `r301_catch_unwind` | run (plain) | The panic kills the process, so nothing is caught. | as the rule says | yes |
@@ -370,6 +405,75 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R407 | `r407_plain_bounds` | scan | doesn't report it | doesn't report it | yes |
 | R407 | `r407_plain_bounds` | init build | builds | builds | yes |
 | R407 | `r407_plain_bounds` | proved build | builds | builds | yes |
+| R408 | `r408_circle` | scan | reports it | reports it | yes |
+| R408 | `r408_circle` | init build | builds | builds | yes |
+| R408 | `r408_circle` | proved build | refused | refused | yes |
+| R408 | `r408_function` | scan | reports it | reports it | yes |
+| R408 | `r408_function` | init build | builds | builds | yes |
+| R408 | `r408_function` | proved build | refused | refused | yes |
+| R408 | `r408_own_trait` | scan | doesn't report it | doesn't report it | yes |
+| R408 | `r408_own_trait` | init build | builds | builds | yes |
+| R408 | `r408_own_trait` | proved build | builds | builds | yes |
+| R409 | `r409_cell` | scan | reports it | reports it | yes |
+| R409 | `r409_cell` | init build | builds | builds | yes |
+| R409 | `r409_cell` | proved build | refused | refused | yes |
+| R409 | `r409_library_types` | scan | doesn't report it | doesn't report it | yes |
+| R409 | `r409_library_types` | init build | builds | builds | yes |
+| R409 | `r409_library_types` | proved build | builds | builds | yes |
+| R410 | `r410_pointer` | scan | reports it | reports it | yes |
+| R410 | `r410_pointer` | init build | builds | builds | yes |
+| R410 | `r410_pointer` | proved build | refused | refused | yes |
+| R410 | `r410_uninit` | scan | reports it | reports it | yes |
+| R410 | `r410_uninit` | init build | builds | builds | yes |
+| R410 | `r410_uninit` | proved build | refused | refused | yes |
+| R410 | `r410_function` | scan | doesn't report it | doesn't report it | yes |
+| R410 | `r410_function` | init build | builds | builds | yes |
+| R410 | `r410_function` | proved build | builds | builds | yes |
+| R411 | `r411_addr_of` | scan | reports it | reports it | yes |
+| R411 | `r411_addr_of` | init build | builds | builds | yes |
+| R411 | `r411_addr_of` | proved build | refused | refused | yes |
+| R411 | `r411_raw_borrow` | scan | reports it | reports it | yes |
+| R411 | `r411_raw_borrow` | init build | builds | builds | yes |
+| R411 | `r411_raw_borrow` | proved build | refused | refused | yes |
+| R411 | `r411_exclusive` | scan | reports it | reports it | yes |
+| R411 | `r411_exclusive` | init build | builds | builds | yes |
+| R411 | `r411_exclusive` | proved build | refused | refused | yes |
+| R411 | `r411_number` | scan | reports it | reports it | yes |
+| R411 | `r411_number` | init build | builds | builds | yes |
+| R411 | `r411_number` | proved build | refused | refused | yes |
+| R411 | `r411_proved` | scan | doesn't report it | doesn't report it | yes |
+| R411 | `r411_proved` | init build | builds | builds | yes |
+| R411 | `r411_proved` | proved build | builds | builds | yes |
+| R412 | `r412_file` | scan | reports it | reports it | yes |
+| R412 | `r412_file` | init build | builds | builds | yes |
+| R412 | `r412_file` | proved build | refused | refused | yes |
+| R412 | `r412_boxed` | scan | reports it | reports it | yes |
+| R412 | `r412_boxed` | init build | builds | builds | yes |
+| R412 | `r412_boxed` | proved build | refused | refused | yes |
+| R412 | `r412_function` | scan | reports it | reports it | yes |
+| R412 | `r412_function` | init build | builds | builds | yes |
+| R412 | `r412_function` | proved build | refused | refused | yes |
+| R412 | `r412_in_a_struct` | scan | doesn't report it | doesn't report it | yes |
+| R412 | `r412_in_a_struct` | init build | builds | builds | yes |
+| R412 | `r412_in_a_struct` | proved build | builds | builds | yes |
+| R413 | `r413_vec` | scan | reports it | reports it | yes |
+| R413 | `r413_vec` | init build | builds | builds | yes |
+| R413 | `r413_vec` | proved build | refused | refused | yes |
+| R413 | `r413_named` | scan | reports it | reports it | yes |
+| R413 | `r413_named` | init build | builds | builds | yes |
+| R413 | `r413_named` | proved build | refused | refused | yes |
+| R413 | `r413_from_fn` | scan | doesn't report it | doesn't report it | yes |
+| R413 | `r413_from_fn` | init build | builds | builds | yes |
+| R413 | `r413_from_fn` | proved build | builds | builds | yes |
+| R414 | `r414_field` | scan | reports it | reports it | yes |
+| R414 | `r414_field` | init build | builds | builds | yes |
+| R414 | `r414_field` | proved build | refused | refused | yes |
+| R414 | `r414_closure` | scan | reports it | reports it | yes |
+| R414 | `r414_closure` | init build | builds | builds | yes |
+| R414 | `r414_closure` | proved build | refused | refused | yes |
+| R414 | `r414_generic` | scan | doesn't report it | doesn't report it | yes |
+| R414 | `r414_generic` | init build | builds | builds | yes |
+| R414 | `r414_generic` | proved build | builds | builds | yes |
 | R501 | `r501_env` | scan | reports it | reports it | yes |
 | R501 | `r501_env` | plain build | refused | refused | yes |
 | R501 | `r501_env` | init build | builds | builds | yes |
@@ -383,6 +487,15 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R503 | `r503_static_call` | bare build | refused | refused | yes |
 | R503 | `r503_static_call` | init build | builds | builds | yes |
 | R503 | `r503_static_call` | proved build | builds | builds | yes |
+| R503 | `r503_table` | scan | reports it | reports it | yes |
+| R503 | `r503_table` | plain build | builds | builds | yes |
+| R503 | `r503_table` | bare build | refused | refused | yes |
+| R503 | `r503_table` | init build | builds | builds | yes |
+| R503 | `r503_table` | proved build | builds | builds | yes |
+| R503 | `r503_plain_table` | scan | doesn't report it | doesn't report it | yes |
+| R503 | `r503_plain_table` | plain build | builds | builds | yes |
+| R503 | `r503_plain_table` | bare build | builds | builds | yes |
+| R503 | `r503_plain_table` | proved build | builds | builds | yes |
 | R503 | `r503_item_in_const` | scan | doesn't report it | doesn't report it | yes |
 | R503 | `r503_item_in_const` | plain build | builds | builds | yes |
 | R601 | `r601_feature` | scan | reports it | reports it | yes |
@@ -419,6 +532,10 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 | R610 | `r610_sized` | plain build | builds | builds | yes |
 | R610 | `r610_closure` | scan | doesn't report it | doesn't report it | yes |
 | R610 | `r610_closure` | plain build | builds | builds | yes |
+| R611 | `r611_field` | scan | reports it | reports it | yes |
+| R611 | `r611_field` | plain build | refused | refused | yes |
+| R611 | `r611_from` | scan | doesn't report it | doesn't report it | yes |
+| R611 | `r611_from` | plain build | builds | builds | yes |
 | R603 | `r603_no_std` | scan | reports it | reports it | yes |
 | R603 | `r603_no_std` | plain build | builds | builds | yes |
 | R604 | `r604_other_targets` | scan | reports it | reports it | yes |
@@ -502,6 +619,7 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 - `r129_from_a_macro`, plain: `error: `include_str!` needs a UTF-8 file inside the folder of the crate's root, and can't get its path from a macro`
 - `r130_number`, plain: `error: expected `usize`, found `{closure}``
 - `r130_pointer`, plain: `error: expected `*const ()`, found `fn() -> ()``
+- `r130_variable`, plain: `error: expected `usize`, found `{closure}``
 - `r131_null`, plain: `error: this needs a type annotation`
 - `r132_arc`, plain: `error: this impl applies to some of the same types as `r132_arc::impl-Handler-for-F``
 - `r132_trait_with_a_parameter`, plain: `error: this impl applies to some of the same types as `r132_trait_with_a_parameter::impl-Handler-A-for-F``
@@ -511,6 +629,10 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 - `r133_path`, plain: `error: this type or trait has no member `set``
 - `r133_as_pin_mut`, plain: `error: `&pin mut Option<u32>` has no method `as_pin_mut` in scope`
 - `r133_arc`, plain: `error: no bound in scope and no impl shows what this type needs`
+- `r134_local_use`, plain: `error: nothing named `Cell` is in scope`
+- `r135_self`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r135_projection`, plain: `error: this has no size, so it has to be behind a reference, or in a type such as `Box``
+- `r136_u128`, plain: `error: not supported yet: const parameters other than `bool`, `char` and integers of up to 64 bits`
 - `r201_command`, plain: `error: nothing named `Command` is in scope`
 - `r201_stdio`, plain: `error: nothing named `Stdio` is in scope`
 - `r201_unix`, plain: `error: nothing named `process` is in scope`
@@ -534,6 +656,11 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 - `r209_as_ptr_path`, plain: `error: this type or trait has no member `as_ptr``
 - `r209_new_uninit`, plain: `error: this type or trait has no member `new_uninit``
 - `r209_rem_euclid`, plain: `error: `i32` has no method `wrapping_rem_euclid` in scope`
+- `r210_once_lock`, plain: `error: the field `value` of `Cached` doesn't implement `LooseEq``
+- `r210_poll`, plain: `error: the field `0` of `Asked` doesn't implement `LooseHash``
+- `r211_char`, plain: `error: `char` doesn't implement `TryFrom<u8>``
+- `r211_own_type`, plain: `error: this type or trait has no member `try_from``
+- `r211_library_type`, plain: `error: this type or trait has no member `try_from``
 - `r401_unsafe`, proved: `error: no rule proves this statement: this makes or follows a raw pointer`
 - `r402_foreign`, proved: `error: a proved function uses `r402_foreign::abs`, which is foreign and unsafe`
 - `r404_iterator_count`, proved: `error: `impl-Iterator-for-Down-count` has goals that proofs/ doesn't answer`
@@ -541,9 +668,26 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 - `r405_downcast`, proved: `error: the program needs `alloc::object::unproved::impl-Box-dyn-Any-Drop-b::downcast`, which is foreign or which its crate's theorem leaves out`
 - `r406_as_ref_path`, proved: `error: this impl owes `AsPath`'s `text: Self → List ℕ`; export `impl-AsRef-std-path-Path-for-Name-text` from specs/Impls.antt, or from proofs/Impls.antt if it is only a proof. If a method's proof needs a contract on a helper or a closure, rename a .rs file to .rt`
 - `r407_for_bound`, proved: `error: the compiler can't yet check this item's statement against its source`
+- `r408_circle`, proved: `error: no proof can be generated yet for a generic method that needs one of its own bound's generic methods, which leads back to it`
+- `r408_function`, proved: `error: no proof can be generated yet for a generic method that needs one of its own bound's generic methods, which leads back to it`
+- `r409_cell`, proved: `error: no proof can be generated yet for this static's first value, which is too large or holds a pointer to data, another crate's hidden type that isn't at its `first_value`, or a type with an `impl Owns` and no `first_values`; describe it as `SLOT` in Invariants.antt`
+- `r410_pointer`, proved: `error: no proof can be generated yet for a constant or a static with another crate's hidden type, a cell, a raw pointer or a `dyn` in it`
+- `r410_uninit`, proved: `error: no proof can be generated yet for a constant or a static with another crate's hidden type, a cell, a raw pointer or a `dyn` in it`
+- `r411_addr_of`, proved: `error: no rule proves this statement: this makes or follows a raw pointer`
+- `r411_raw_borrow`, proved: `error: no rule proves this statement: this makes or follows a raw pointer`
+- `r411_exclusive`, proved: `error: no rule proves this statement: this makes or follows a raw pointer`
+- `r411_number`, proved: `error: no proof can be generated yet for a cast from a number to a pointer, or of a function pointer`
+- `r412_file`, proved: `error: can't state what this thread local holds: a type here has ghost parameters, and nothing says what they are`
+- `r412_boxed`, proved: `error: `impl-HOOKS-LocalKey-access` has goals that proofs/ doesn't answer`
+- `r412_function`, proved: `error: no proof can be generated yet for a thread local whose type has a function pointer, a `dyn` or ghost parameters; a pointer or a `dyn` can go in a struct's field`
+- `r413_vec`, proved: `error: the codegen interfaces don't describe `alloc::vec::Vec`, so one is out of date, or a constant needs it and the crate's rule lacks `const_eval = True``
+- `r413_named`, proved: `error: no proof can be generated yet for a repeat of a constant whose type may own something; use `array::from_fn``
+- `r414_field`, proved: `error: no proof can be generated yet for a const argument of more than 32 bits in a field, an impl's header, a closure or a static; make the type or the function generic in it`
+- `r414_closure`, proved: `error: no proof can be generated yet for a const argument of more than 32 bits in a field, an impl's header, a closure or a static; make the type or the function generic in it`
 - `r501_env`, plain: `error: the build gives no variable of this name, as with `--env``
 - `r502_thread_local`, bare: `error: the codegen interfaces don't describe `std::thread::local_key::LocalKey`, so one is out of date, or a constant needs it and the crate's rule lacks `const_eval = True``
 - `r503_static_call`, bare: `error: the codegen interfaces don't describe `core::sync::atomic::plain::Atomic`, so one is out of date, or a constant needs it and the crate's rule lacks `const_eval = True``
+- `r503_table`, bare: `error: the codegen interfaces don't describe `generated_5515cc7a453fbe40`, so one is out of date, or a constant needs it and the crate's rule lacks `const_eval = True``
 - `r601_feature`, plain: `error: unknown attribute`
 - `r607_as_deref`, plain: `error: `&Name` doesn't implement `ToTarget<Target = &str>``
 - `r608_borrow`, plain: `error: a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter`
@@ -552,3 +696,4 @@ Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 - `r609_path`, plain: `error: a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter`
 - `r610_to_owned`, plain: `error: `{closure}` doesn't implement `FnOnce<(&str,), Output = String>``
 - `r610_deref`, plain: `error: `{closure}` doesn't implement `FnOnce<(&String,), Output = &str>``
+- `r611_field`, plain: `error: `char` doesn't implement `TryFrom<u8>``

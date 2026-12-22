@@ -31,6 +31,7 @@
    "kind": "binary",
    "proofs": true,
    "compiled": "passed",
+   "tests_compiled": "passed",
    "built": "passed",
    "proved": true
   },
@@ -40,6 +41,7 @@
    "kind": "library",
    "proofs": true,
    "compiled": "passed",
+   "tests_compiled": "passed",
    "built": "passed",
    "proved": true
   }

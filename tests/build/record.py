@@ -7,13 +7,14 @@ Bazel beside this file, so the tests need none of that.
 
     python3 tests/build/record.py --rattle ~/rattle/rattle --rattleify target/release/rattleify
 
-It builds the sample four times, and takes out before each run the crate that stopped
+It builds the sample five times, and takes out before each run the crate that stopped
 the run before it:
 
-    refused    all five crates. Rattle refuses `counter`, so the first pass stops the build.
-    unproved   without `counter`. Everything compiles, and the proof of `raw` fails.
-    failing    without `raw`. Everything is proved, and a test of `wrong` fails.
-    clean      without `wrong`. Nothing is wrong.
+    refused     all six crates. Rattle refuses `counter`, so the first pass stops the build.
+    untestable  without `counter`. Every crate compiles, but Rattle refuses the tests of `checks`.
+    unproved    without `checks`. Everything compiles, and the proof of `raw` fails.
+    failing     without `raw`. Everything is proved, and a test of `wrong` fails.
+    clean       without `wrong`. Nothing is wrong.
 
 For each run it keeps, in `recorded/NAME/`: what `bazel query` listed, the events of each
 pass, what a failed step or a test printed, and the report that `rattleify build` made
@@ -31,9 +32,9 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CRATES = ["good", "app", "raw", "counter", "wrong"]
+CRATES = ["good", "app", "raw", "checks", "counter", "wrong"]
 # Each run, and the crate that is taken out before it.
-RUNS = [("refused", None), ("unproved", "counter"), ("failing", "raw"), ("clean", "wrong")]
+RUNS = [("refused", None), ("untestable", "counter"), ("unproved", "checks"), ("failing", "raw"), ("clean", "wrong")]
 # The attributes of a rule that rattleify reads.
 ATTRIBUTES = ("generator_function", "generator_name", "proved", "tags", "crate")
 HEADINGS = ("Without proofs (", "With proofs (", "The whole build, which proves nothing (", "Tests (")

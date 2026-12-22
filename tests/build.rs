@@ -42,7 +42,7 @@ fn elsewhere_it_says_that_rattle_needs_linux() {
 #[test]
 fn every_recording_is_whole() {
     // This runs everywhere, so a recording that lost a file is noticed on any machine.
-    for run in ["refused", "unproved", "failing", "clean"] {
+    for run in ["refused", "untestable", "unproved", "failing", "clean"] {
         let folder = Path::new(HERE).join("recorded").join(run);
         let report = std::fs::read_to_string(folder.join("report.json"))
             .unwrap_or_else(|error| panic!("{run}/report.json: {error}"));
@@ -252,6 +252,28 @@ mod with_the_fake_bazel {
     }
 
     #[test]
+    fn a_crate_whose_tests_alone_are_refused_still_compiles() {
+        let (report, text) = replay("untestable");
+        assert_eq!(report["ok"], false);
+        assert_eq!(report["passes"].as_array().unwrap().len(), 1);
+        for one in report["crates"].as_array().unwrap() {
+            assert_eq!(one["compiled"], "passed", "{one}");
+            let of_tests = if one["name"] == "checks" {
+                "failed"
+            } else {
+                "passed"
+            };
+            assert_eq!(one["tests_compiled"], of_tests, "{one}");
+        }
+        assert!(text.contains("  compiles   //checks:checks\n"), "{text}");
+        assert!(
+            text.contains("  FAILED     //checks:checks.tests"),
+            "{text}"
+        );
+        assert!(text.contains("Every crate compiles, but"), "{text}");
+    }
+
+    #[test]
     fn a_proof_that_fails_stops_it_at_the_second() {
         let (report, text) = replay("unproved");
         assert_eq!(report["ok"], false);
@@ -354,7 +376,7 @@ mod with_the_fake_bazel {
         assert_eq!(report["pattern"], "//good/...");
         let command = report["passes"][0]["command"].as_str().unwrap();
         assert!(
-            command.ends_with("bazel build --keep_going --output_groups=code --jobs=3 -- //app:app.tests //good:good.tests"),
+            command.ends_with("bazel build --keep_going --output_groups=code --jobs=3 -- //app:app //app:app.tests //good:good //good:good.tests"),
             "{command}"
         );
     }

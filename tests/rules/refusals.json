@@ -66,7 +66,7 @@
   "case": "r011_root",
   "rule": "R011",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "can't read plain/r011_root/src/lib.rt: No such file or directory (os error 2)"
@@ -101,7 +101,8 @@
    {
     "rule": "R401",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
    }
   ]
  },
@@ -126,7 +127,8 @@
    {
     "rule": "R401",
     "file": "src/lib.rs",
-    "line": 8
+    "line": 8,
+    "within": 6
    }
   ]
  },
@@ -154,7 +156,7 @@
   "case": "r104_repr_c_enum",
   "rule": "R104",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "not supported yet: a `repr` other than a struct's `C`, `transparent` or `align`, or an enum's integer type of up to 64 bits",
@@ -191,12 +193,14 @@
    {
     "rule": "R105",
     "file": "src/lib.rs",
-    "line": 5
+    "line": 5,
+    "within": 3
    },
    {
     "rule": "R401",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
    }
   ]
  },
@@ -204,7 +208,7 @@
   "case": "r106_core_arch",
   "rule": "R106",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "nothing named `arch` is in scope",
@@ -226,7 +230,8 @@
    {
     "rule": "R401",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
    }
   ]
  },
@@ -234,7 +239,7 @@
   "case": "r106_feature_test",
   "rule": "R106",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "no macro named `is_x86_feature_detected` is in scope",
@@ -246,7 +251,8 @@
    {
     "rule": "R106",
     "file": "src/lib.rs",
-    "line": 2
+    "line": 2,
+    "within": 1
    }
   ]
  },
@@ -254,7 +260,7 @@
   "case": "r107_include_bytes",
   "rule": "R107",
   "build": "plain",
-  "step": "object",
+  "step": "interface",
   "errors": [
    {
     "message": "no macro named `include_bytes` is in scope",
@@ -274,7 +280,7 @@
   "case": "r107_include",
   "rule": "R107",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "no macro named `include` is in scope",
@@ -294,7 +300,7 @@
   "case": "r108_derive",
   "rule": "R108",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "nothing named `serde` is in scope",
@@ -314,7 +320,7 @@
   "case": "r109_attribute",
   "rule": "R109",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "expected `]`",
@@ -374,7 +380,7 @@
   "case": "r110_fn_type",
   "rule": "R110",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "not supported yet: an `extern fn` whose ABI isn't \"C\"",
@@ -386,7 +392,8 @@
    {
     "rule": "R110",
     "file": "src/lib.rs",
-    "line": 1
+    "line": 1,
+    "within": 1
    }
   ]
  },
@@ -394,7 +401,7 @@
   "case": "r110_block",
   "rule": "R110",
   "build": "plain",
-  "step": "bodies",
+  "step": "object",
   "errors": [
    {
     "message": "not supported yet: ABIs other than \"C\", \"Rattle\" and \"Rust\"",
@@ -411,7 +418,8 @@
    {
     "rule": "R401",
     "file": "src/lib.rs",
-    "line": 6
+    "line": 6,
+    "within": 5
    },
    {
     "rule": "R402",
@@ -441,7 +449,8 @@
    {
     "rule": "R401",
     "file": "src/lib.rs",
-    "line": 6
+    "line": 6,
+    "within": 5
    },
    {
     "rule": "R402",
@@ -454,7 +463,7 @@
   "case": "r112_link",
   "rule": "R112",
   "build": "plain",
-  "step": "interface",
+  "step": "object",
   "errors": [
    {
     "message": "unknown attribute",
@@ -471,7 +480,8 @@
    {
     "rule": "R401",
     "file": "src/lib.rs",
-    "line": 7
+    "line": 7,
+    "within": 6
    },
    {
     "rule": "R402",
@@ -531,7 +541,8 @@
    {
     "rule": "R401",
     "file": "src/lib.rs",
-    "line": 7
+    "line": 7,
+    "within": 6
    },
    {
     "rule": "R401",
@@ -541,7 +552,8 @@
    {
     "rule": "R401",
     "file": "src/lib.rs",
-    "line": 11
+    "line": 11,
+    "within": 10
    }
   ]
  },
@@ -549,7 +561,7 @@
   "case": "r113_system",
   "rule": "R113",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "nothing named `System` is in scope",
@@ -581,12 +593,14 @@
    {
     "rule": "R114",
     "file": "src/lib.rs",
-    "line": 2
+    "line": 2,
+    "within": 1
    },
    {
     "rule": "R401",
     "file": "src/lib.rs",
-    "line": 2
+    "line": 2,
+    "within": 1
    }
   ]
  },
@@ -606,12 +620,14 @@
    {
     "rule": "R114",
     "file": "src/lib.rs",
-    "line": 2
+    "line": 2,
+    "within": 1
    },
    {
     "rule": "R401",
     "file": "src/lib.rs",
-    "line": 2
+    "line": 2,
+    "within": 1
    }
   ]
  },
@@ -679,7 +695,7 @@
   "case": "r115_ord_max",
   "rule": "R115",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own",
@@ -719,7 +735,7 @@
   "case": "r115_read_take",
   "rule": "R115",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "delete this override: the trait's method is `final`, as is any provided one that is `async` or returns `impl Trait`. If another method of the impl calls it, as a `clone` may call `clone_from`, move its body into a function of its own",
@@ -739,7 +755,7 @@
   "case": "r116_expr_2021",
   "rule": "R116",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "these rules are malformed, or have an unsupported fragment",
@@ -759,7 +775,7 @@
   "case": "r117_raw_name",
   "rule": "R117",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "`r#` can't come before this word; it is for keywords such as `type`",
@@ -771,7 +787,8 @@
    {
     "rule": "R117",
     "file": "src/lib.rs",
-    "line": 1
+    "line": 1,
+    "within": 1
    }
   ]
  },
@@ -799,7 +816,7 @@
   "case": "r118_impl_path",
   "rule": "R118",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
@@ -819,7 +836,7 @@
   "case": "r118_impl_dyn",
   "rule": "R118",
   "build": "plain",
-  "step": "object",
+  "step": "interface",
   "errors": [
    {
     "message": "not supported yet: an impl of a trait for a `dyn`; write it for a pointer, such as `&dyn A` or `Box<dyn A>`",
@@ -839,7 +856,7 @@
   "case": "r119_partial_eq_str",
   "rule": "R119",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "not supported yet: `str`, a slice or a `dyn` as an argument of this trait",
@@ -891,7 +908,8 @@
    {
     "rule": "R119",
     "file": "src/lib.rs",
-    "line": 1
+    "line": 1,
+    "within": 1
    }
   ]
  },
@@ -911,7 +929,8 @@
    {
     "rule": "R119",
     "file": "src/lib.rs",
-    "line": 3
+    "line": 3,
+    "within": 3
    }
   ]
  },
@@ -919,7 +938,7 @@
   "case": "r120_library_trait_for_str",
   "rule": "R120",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "not supported yet: an impl for `str` or a slice, of another crate's trait or with an associated type",
@@ -959,7 +978,7 @@
   "case": "r121_box_os_str",
   "rule": "R121",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
@@ -979,7 +998,7 @@
   "case": "r121_arc_c_str",
   "rule": "R121",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
@@ -999,7 +1018,7 @@
   "case": "r122_deref_os_str",
   "rule": "R122",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
@@ -1031,7 +1050,8 @@
    {
     "rule": "R123",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
    }
   ]
  },
@@ -1039,7 +1059,7 @@
   "case": "r123_type_name",
   "rule": "R123",
   "build": "plain",
-  "step": "bodies",
+  "step": "object",
   "errors": [
    {
     "message": "`T` doesn't implement `Any`, since `T` doesn't implement `Spelled`",
@@ -1051,7 +1071,8 @@
    {
     "rule": "R123",
     "file": "src/lib.rs",
-    "line": 2
+    "line": 2,
+    "within": 1
    }
   ]
  },
@@ -1071,7 +1092,8 @@
    {
     "rule": "R124",
     "file": "src/lib.rs",
-    "line": 5
+    "line": 5,
+    "within": 5
    }
   ]
  },
@@ -1139,7 +1161,7 @@
   "case": "r125_trait_default",
   "rule": "R125",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "a constant can't depend on a generic parameter, except to forward a bound's constant, or its impl's const parameter (a `usize` in a trait's impl)",
@@ -1171,7 +1193,8 @@
    {
     "rule": "R125",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
    }
   ]
  },
@@ -1179,7 +1202,7 @@
   "case": "r126_associated_slice",
   "rule": "R126",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
@@ -1199,7 +1222,7 @@
   "case": "r126_index_str",
   "rule": "R126",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
@@ -1259,7 +1282,7 @@
   "case": "r126_associated_path",
   "rule": "R126",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
@@ -1311,7 +1334,8 @@
    {
     "rule": "R127",
     "file": "src/lib.rs",
-    "line": 34
+    "line": 34,
+    "within": 33
    }
   ]
  },
@@ -1319,7 +1343,7 @@
   "case": "r127_trait_default",
   "rule": "R127",
   "build": "plain",
-  "step": "bodies",
+  "step": "object",
   "errors": [
    {
     "message": "types that a generic bound suggests but doesn't force aren't supported yet",
@@ -1331,7 +1355,8 @@
    {
     "rule": "R127",
     "file": "src/lib.rs",
-    "line": 29
+    "line": 29,
+    "within": 28
    }
   ]
  },
@@ -1339,7 +1364,7 @@
   "case": "r127_from_bound",
   "rule": "R127",
   "build": "plain",
-  "step": "bodies",
+  "step": "object",
   "errors": [
    {
     "message": "types that a generic bound suggests but doesn't force aren't supported yet",
@@ -1351,7 +1376,8 @@
    {
     "rule": "R127",
     "file": "src/lib.rs",
-    "line": 22
+    "line": 22,
+    "within": 21
    }
   ]
  },
@@ -1359,7 +1385,7 @@
   "case": "r128_pointer_to_slice",
   "rule": "R128",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
@@ -1419,7 +1445,7 @@
   "case": "r128_mutex_slice",
   "rule": "R128",
   "build": "plain",
-  "step": "object",
+  "step": "interface",
   "errors": [
    {
     "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
@@ -1431,7 +1457,8 @@
    {
     "rule": "R128",
     "file": "src/lib.rs",
-    "line": 3
+    "line": 3,
+    "within": 3
    }
   ]
  },
@@ -1451,12 +1478,14 @@
    {
     "rule": "R128",
     "file": "src/lib.rs",
-    "line": 3
+    "line": 3,
+    "within": 3
    },
    {
     "rule": "R205",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
    }
   ]
  },
@@ -1464,7 +1493,7 @@
   "case": "r128_box_refcell_dyn",
   "rule": "R128",
   "build": "plain",
-  "step": "bodies",
+  "step": "object",
   "errors": [
    {
     "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
@@ -1476,7 +1505,8 @@
    {
     "rule": "R128",
     "file": "src/lib.rs",
-    "line": 3
+    "line": 3,
+    "within": 3
    }
   ]
  },
@@ -1484,7 +1514,7 @@
   "case": "r128_mut_str",
   "rule": "R128",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
@@ -1496,7 +1526,8 @@
    {
     "rule": "R128",
     "file": "src/lib.rs",
-    "line": 1
+    "line": 1,
+    "within": 1
    }
   ]
  },
@@ -1504,7 +1535,7 @@
   "case": "r128_pin_box_slice",
   "rule": "R128",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "no bound in scope and no impl shows what this type needs",
@@ -1544,7 +1575,7 @@
   "case": "r129_out_and_in",
   "rule": "R129",
   "build": "plain",
-  "step": "interface",
+  "step": "bodies",
   "errors": [
    {
     "message": "`include_str!` needs a UTF-8 file inside the folder of the crate's root, and can't get its path from a macro",
@@ -1616,7 +1647,8 @@
    {
     "rule": "R130",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
    }
   ]
  },
@@ -1636,7 +1668,40 @@
    {
     "rule": "R130",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
+   }
+  ]
+ },
+ {
+  "case": "r130_variable",
+  "rule": "R130",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "expected `usize`, found `{closure}`",
+    "file": "src/lib.rs",
+    "line": 5
+   },
+   {
+    "message": "expected `*const ()`, found `fn() -> ()`",
+    "file": "src/lib.rs",
+    "line": 9
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R130",
+    "file": "src/lib.rs",
+    "line": 5,
+    "within": 3
+   },
+   {
+    "rule": "R130",
+    "file": "src/lib.rs",
+    "line": 9,
+    "within": 8
    }
   ]
  },
@@ -1656,7 +1721,8 @@
    {
     "rule": "R131",
     "file": "src/lib.rs",
-    "line": 2
+    "line": 2,
+    "within": 1
    }
   ]
  },
@@ -1684,7 +1750,7 @@
   "case": "r132_trait_with_a_parameter",
   "rule": "R132",
   "build": "plain",
-  "step": "bodies",
+  "step": "object",
   "errors": [
    {
     "message": "this impl applies to some of the same types as `r132_trait_with_a_parameter::impl-Handler-A-for-F`",
@@ -1716,12 +1782,14 @@
    {
     "rule": "R133",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
    },
    {
     "rule": "R401",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
    }
   ]
  },
@@ -1729,7 +1797,7 @@
   "case": "r133_get_unchecked_mut",
   "rule": "R133",
   "build": "plain",
-  "step": "bodies",
+  "step": "object",
   "errors": [
    {
     "message": "calls of this method on a pinned pointer aren't supported yet",
@@ -1741,12 +1809,14 @@
    {
     "rule": "R133",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
    },
    {
     "rule": "R401",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
    }
   ]
  },
@@ -1754,7 +1824,7 @@
   "case": "r133_map_unchecked_mut",
   "rule": "R133",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "calls of this method on a pinned pointer aren't supported yet",
@@ -1766,12 +1836,14 @@
    {
     "rule": "R133",
     "file": "src/lib.rs",
-    "line": 8
+    "line": 8,
+    "within": 7
    },
    {
     "rule": "R401",
     "file": "src/lib.rs",
-    "line": 8
+    "line": 8,
+    "within": 7
    }
   ]
  },
@@ -1791,7 +1863,8 @@
    {
     "rule": "R133",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
    }
   ]
  },
@@ -1799,7 +1872,7 @@
   "case": "r133_as_pin_mut",
   "rule": "R133",
   "build": "plain",
-  "step": "bodies",
+  "step": "object",
   "errors": [
    {
     "message": "`&pin mut Option<u32>` has no method `as_pin_mut` in scope",
@@ -1811,7 +1884,8 @@
    {
     "rule": "R133",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
    }
   ]
  },
@@ -1836,10 +1910,104 @@
   ]
  },
  {
+  "case": "r134_local_use",
+  "rule": "R134",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "nothing named `Cell` is in scope",
+    "file": "src/lib.rs",
+    "line": 5
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R134",
+    "file": "src/lib.rs",
+    "line": 5,
+    "within": 1
+   },
+   {
+    "rule": "R502",
+    "file": "src/lib.rs",
+    "line": 4,
+    "within": 1
+   }
+  ]
+ },
+ {
+  "case": "r135_self",
+  "rule": "R135",
+  "build": "plain",
+  "step": "object",
+  "errors": [
+   {
+    "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
+    "file": "src/lib.rs",
+    "line": 6
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R135",
+    "file": "src/lib.rs",
+    "line": 6,
+    "within": 6
+   },
+   {
+    "rule": "R602",
+    "file": "src/lib.rs",
+    "line": 5
+   }
+  ]
+ },
+ {
+  "case": "r135_projection",
+  "rule": "R135",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "this has no size, so it has to be behind a reference, or in a type such as `Box`",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R135",
+    "file": "src/lib.rs",
+    "line": 1,
+    "within": 1
+   }
+  ]
+ },
+ {
+  "case": "r136_u128",
+  "rule": "R136",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "not supported yet: const parameters other than `bool`, `char` and integers of up to 64 bits",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R136",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ]
+ },
+ {
   "case": "r201_command",
   "rule": "R201",
   "build": "plain",
-  "step": "interface",
+  "step": "object",
   "errors": [
    {
     "message": "nothing named `Command` is in scope",
@@ -1856,7 +2024,8 @@
    {
     "rule": "R201",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
    }
   ]
  },
@@ -1864,7 +2033,7 @@
   "case": "r201_stdio",
   "rule": "R201",
   "build": "plain",
-  "step": "bodies",
+  "step": "interface",
   "errors": [
    {
     "message": "nothing named `Stdio` is in scope",
@@ -1881,7 +2050,8 @@
    {
     "rule": "R201",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
    }
   ]
  },
@@ -1901,7 +2071,8 @@
    {
     "rule": "R201",
     "file": "src/lib.rs",
-    "line": 2
+    "line": 2,
+    "within": 1
    }
   ]
  },
@@ -1909,7 +2080,7 @@
   "case": "r202_set_var",
   "rule": "R202",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "nothing named `set_var` is in scope",
@@ -1921,12 +2092,14 @@
    {
     "rule": "R202",
     "file": "src/lib.rs",
-    "line": 2
+    "line": 2,
+    "within": 1
    },
    {
     "rule": "R401",
     "file": "src/lib.rs",
-    "line": 2
+    "line": 2,
+    "within": 1
    }
   ]
  },
@@ -1934,7 +2107,7 @@
   "case": "r204_new_cyclic",
   "rule": "R204",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "this type or trait has no member `new_cyclic`",
@@ -1951,7 +2124,8 @@
    {
     "rule": "R204",
     "file": "src/lib.rs",
-    "line": 8
+    "line": 8,
+    "within": 7
    }
   ]
  },
@@ -1971,7 +2145,8 @@
    {
     "rule": "R204",
     "file": "src/lib.rs",
-    "line": 6
+    "line": 6,
+    "within": 5
    },
    {
     "rule": "R401",
@@ -1981,7 +2156,8 @@
    {
     "rule": "R401",
     "file": "src/lib.rs",
-    "line": 6
+    "line": 6,
+    "within": 5
    }
   ]
  },
@@ -1989,7 +2165,7 @@
   "case": "r205_ref_map_dyn",
   "rule": "R205",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "this type or trait has no member `map`",
@@ -2001,7 +2177,8 @@
    {
     "rule": "R205",
     "file": "src/lib.rs",
-    "line": 9
+    "line": 9,
+    "within": 8
    }
   ]
  },
@@ -2029,7 +2206,7 @@
   "case": "r207_from_encoded_bytes",
   "rule": "R207",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "this type or trait has no member `from_encoded_bytes_unchecked`",
@@ -2041,12 +2218,14 @@
    {
     "rule": "R207",
     "file": "src/lib.rs",
-    "line": 5
+    "line": 5,
+    "within": 3
    },
    {
     "rule": "R401",
     "file": "src/lib.rs",
-    "line": 5
+    "line": 5,
+    "within": 3
    }
   ]
  },
@@ -2054,7 +2233,7 @@
   "case": "r207_into_boxed_os_str",
   "rule": "R207",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "`OsString` has no method `into_boxed_os_str` in scope",
@@ -2066,7 +2245,8 @@
    {
     "rule": "R207",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
    }
   ]
  },
@@ -2074,7 +2254,7 @@
   "case": "r208_slice_from_raw_parts",
   "rule": "R208",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "nothing named `slice_from_raw_parts` is in scope",
@@ -2086,7 +2266,8 @@
    {
     "rule": "R208",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
    }
   ]
  },
@@ -2106,7 +2287,8 @@
    {
     "rule": "R208",
     "file": "src/lib.rs",
-    "line": 1
+    "line": 1,
+    "within": 1
    }
   ]
  },
@@ -2146,7 +2328,8 @@
    {
     "rule": "R208",
     "file": "src/lib.rs",
-    "line": 5
+    "line": 5,
+    "within": 4
    }
   ]
  },
@@ -2174,7 +2357,7 @@
   "case": "r208_assert_matches",
   "rule": "R208",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "no macro named `assert_matches` is in scope",
@@ -2186,7 +2369,8 @@
    {
     "rule": "R208",
     "file": "src/lib.rs",
-    "line": 2
+    "line": 2,
+    "within": 1
    }
   ]
  },
@@ -2194,7 +2378,7 @@
   "case": "r209_trim_left",
   "rule": "R209",
   "build": "plain",
-  "step": "bodies",
+  "step": "object",
   "errors": [
    {
     "message": "`&str` has no method `trim_left` in scope",
@@ -2206,7 +2390,8 @@
    {
     "rule": "R209",
     "file": "src/lib.rs",
-    "line": 3
+    "line": 3,
+    "within": 2
    }
   ]
  },
@@ -2214,7 +2399,7 @@
   "case": "r209_compare_and_swap",
   "rule": "R209",
   "build": "plain",
-  "step": "bodies",
+  "step": "object",
   "errors": [
    {
     "message": "`&Atomic<u32>` has no method `compare_and_swap` in scope",
@@ -2226,7 +2411,8 @@
    {
     "rule": "R209",
     "file": "src/lib.rs",
-    "line": 5
+    "line": 5,
+    "within": 4
    }
   ]
  },
@@ -2246,7 +2432,8 @@
    {
     "rule": "R209",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
    }
   ]
  },
@@ -2254,7 +2441,7 @@
   "case": "r209_leak",
   "rule": "R209",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "this type or trait has no member `leak`",
@@ -2266,7 +2453,8 @@
    {
     "rule": "R209",
     "file": "src/lib.rs",
-    "line": 2
+    "line": 2,
+    "within": 1
    }
   ]
  },
@@ -2274,7 +2462,7 @@
   "case": "r209_as_ptr_path",
   "rule": "R209",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "this type or trait has no member `as_ptr`",
@@ -2286,7 +2474,8 @@
    {
     "rule": "R209",
     "file": "src/lib.rs",
-    "line": 2
+    "line": 2,
+    "within": 1
    }
   ]
  },
@@ -2306,7 +2495,8 @@
    {
     "rule": "R209",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
    }
   ]
  },
@@ -2326,7 +2516,116 @@
    {
     "rule": "R209",
     "file": "src/lib.rs",
+    "line": 2,
+    "within": 1
+   }
+  ]
+ },
+ {
+  "case": "r210_once_lock",
+  "rule": "R210",
+  "build": "plain",
+  "step": "interface",
+  "errors": [
+   {
+    "message": "the field `value` of `Cached` doesn't implement `LooseEq`",
+    "file": "src/lib.rs",
+    "line": 6
+   },
+   {
+    "message": "the field `value` of `Cached` doesn't implement `LoosePartialEq`",
+    "file": "src/lib.rs",
+    "line": 6
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R210",
+    "file": "src/lib.rs",
+    "line": 6
+   }
+  ]
+ },
+ {
+  "case": "r210_poll",
+  "rule": "R210",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "the field `0` of `Asked` doesn't implement `LooseHash`",
+    "file": "src/lib.rs",
+    "line": 5
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R210",
+    "file": "src/lib.rs",
+    "line": 5
+   }
+  ]
+ },
+ {
+  "case": "r211_char",
+  "rule": "R211",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "`char` doesn't implement `TryFrom<u8>`",
+    "file": "src/lib.rs",
     "line": 2
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R211",
+    "file": "src/lib.rs",
+    "line": 2,
+    "within": 1
+   }
+  ]
+ },
+ {
+  "case": "r211_own_type",
+  "rule": "R211",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "this type or trait has no member `try_from`",
+    "file": "src/lib.rs",
+    "line": 10
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R211",
+    "file": "src/lib.rs",
+    "line": 10,
+    "within": 9
+   }
+  ]
+ },
+ {
+  "case": "r211_library_type",
+  "rule": "R211",
+  "build": "plain",
+  "step": "bodies",
+  "errors": [
+   {
+    "message": "this type or trait has no member `try_from`",
+    "file": "src/lib.rs",
+    "line": 4
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R211",
+    "file": "src/lib.rs",
+    "line": 4,
+    "within": 3
    }
   ]
  },
@@ -2351,7 +2650,8 @@
    {
     "rule": "R401",
     "file": "src/lib.rs",
-    "line": 5
+    "line": 5,
+    "within": 1
    }
   ]
  },
@@ -2371,7 +2671,8 @@
    {
     "rule": "R401",
     "file": "src/lib.rs",
-    "line": 6
+    "line": 6,
+    "within": 5
    },
    {
     "rule": "R402",
@@ -2434,7 +2735,8 @@
    {
     "rule": "R405",
     "file": "src/main.rs",
-    "line": 5
+    "line": 5,
+    "within": 3
    }
   ]
  },
@@ -2474,7 +2776,414 @@
    {
     "rule": "R407",
     "file": "src/lib.rs",
+    "line": 7,
+    "within": 7
+   }
+  ]
+ },
+ {
+  "case": "r408_circle",
+  "rule": "R408",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "no proof can be generated yet for a generic method that needs one of its own bound's generic methods, which leads back to it",
+    "file": "src/lib.rs",
+    "line": 9
+   },
+   {
+    "message": "no proof can be generated yet for a generic method that needs one of its own bound's generic methods, which leads back to it",
+    "file": "src/lib.rs",
+    "line": 22
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R408",
+    "file": "src/lib.rs",
+    "line": 9,
+    "within": 8
+   },
+   {
+    "rule": "R408",
+    "file": "src/lib.rs",
+    "line": 22,
+    "within": 20
+   }
+  ]
+ },
+ {
+  "case": "r408_function",
+  "rule": "R408",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "no proof can be generated yet for a generic method that needs one of its own bound's generic methods, which leads back to it",
+    "file": "src/lib.rs",
+    "line": 17
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R408",
+    "file": "src/lib.rs",
+    "line": 17,
+    "within": 16
+   }
+  ]
+ },
+ {
+  "case": "r409_cell",
+  "rule": "R409",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "no proof can be generated yet for this static's first value, which is too large or holds a pointer to data, another crate's hidden type that isn't at its `first_value`, or a type with an `impl Owns` and no `first_values`; describe it as `SLOT` in Invariants.antt",
+    "file": "src/lib.rs",
+    "line": 9
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R401",
+    "file": "src/lib.rs",
     "line": 7
+   },
+   {
+    "rule": "R409",
+    "file": "src/lib.rs",
+    "line": 9
+   },
+   {
+    "rule": "R503",
+    "file": "src/lib.rs",
+    "line": 9
+   }
+  ]
+ },
+ {
+  "case": "r410_pointer",
+  "rule": "R410",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "no proof can be generated yet for a constant or a static with another crate's hidden type, a cell, a raw pointer or a `dyn` in it",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R410",
+    "file": "src/lib.rs",
+    "line": 3
+   },
+   {
+    "rule": "R503",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ]
+ },
+ {
+  "case": "r410_uninit",
+  "rule": "R410",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "no proof can be generated yet for a constant or a static with another crate's hidden type, a cell, a raw pointer or a `dyn` in it",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R410",
+    "file": "src/lib.rs",
+    "line": 3
+   },
+   {
+    "rule": "R503",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ]
+ },
+ {
+  "case": "r411_addr_of",
+  "rule": "R411",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "no rule proves this statement: this makes or follows a raw pointer",
+    "file": "src/lib.rs",
+    "line": 2
+   },
+   {
+    "message": "`seed` has goals that proofs/ doesn't answer",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R411",
+    "file": "src/lib.rs",
+    "line": 2,
+    "within": 1
+   }
+  ]
+ },
+ {
+  "case": "r411_raw_borrow",
+  "rule": "R411",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "no rule proves this statement: this makes or follows a raw pointer",
+    "file": "src/lib.rs",
+    "line": 2
+   },
+   {
+    "message": "`seed` has goals that proofs/ doesn't answer",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R411",
+    "file": "src/lib.rs",
+    "line": 2,
+    "within": 1
+   }
+  ]
+ },
+ {
+  "case": "r411_exclusive",
+  "rule": "R411",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "no rule proves this statement: this makes or follows a raw pointer",
+    "file": "src/lib.rs",
+    "line": 2
+   },
+   {
+    "message": "`pointer` has goals that proofs/ doesn't answer",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R411",
+    "file": "src/lib.rs",
+    "line": 2,
+    "within": 1
+   }
+  ]
+ },
+ {
+  "case": "r411_number",
+  "rule": "R411",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "no proof can be generated yet for a cast from a number to a pointer, or of a function pointer",
+    "file": "src/lib.rs",
+    "line": 2
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R411",
+    "file": "src/lib.rs",
+    "line": 2,
+    "within": 1
+   }
+  ]
+ },
+ {
+  "case": "r412_file",
+  "rule": "R412",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "can't state what this thread local holds: a type here has ghost parameters, and nothing says what they are",
+    "file": "src/lib.rs",
+    "line": 4
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R412",
+    "file": "src/lib.rs",
+    "line": 5
+   },
+   {
+    "rule": "R502",
+    "file": "src/lib.rs",
+    "line": 4
+   }
+  ]
+ },
+ {
+  "case": "r412_boxed",
+  "rule": "R412",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "`impl-HOOKS-LocalKey-access` has goals that proofs/ doesn't answer",
+    "file": "src/lib.rs",
+    "line": 7
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R412",
+    "file": "src/lib.rs",
+    "line": 8
+   },
+   {
+    "rule": "R502",
+    "file": "src/lib.rs",
+    "line": 7
+   }
+  ]
+ },
+ {
+  "case": "r412_function",
+  "rule": "R412",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "no proof can be generated yet for a thread local whose type has a function pointer, a `dyn` or ghost parameters; a pointer or a `dyn` can go in a struct's field",
+    "file": "src/lib.rs",
+    "line": 3
+   },
+   {
+    "message": "no proof can be generated yet for a function pointer or a `dyn` with the default contract, when a parameter of the same type may have any; mark the parameter's `Unconditional`",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R412",
+    "file": "src/lib.rs",
+    "line": 4
+   },
+   {
+    "rule": "R502",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ]
+ },
+ {
+  "case": "r413_vec",
+  "rule": "R413",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "the codegen interfaces don't describe `alloc::vec::Vec`, so one is out of date, or a constant needs it and the crate's rule lacks `const_eval = True`",
+    "file": "src/lib.rs",
+    "line": 1
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R413",
+    "file": "src/lib.rs",
+    "line": 2,
+    "within": 1
+   }
+  ]
+ },
+ {
+  "case": "r413_named",
+  "rule": "R413",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "no proof can be generated yet for a repeat of a constant whose type may own something; use `array::from_fn`",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R413",
+    "file": "src/lib.rs",
+    "line": 3,
+    "within": 1
+   },
+   {
+    "rule": "R503",
+    "file": "src/lib.rs",
+    "line": 2,
+    "within": 1
+   }
+  ]
+ },
+ {
+  "case": "r414_field",
+  "rule": "R414",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "no proof can be generated yet for a const argument of more than 32 bits in a field, an impl's header, a closure or a static; make the type or the function generic in it",
+    "file": "src/lib.rs",
+    "line": 5
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R414",
+    "file": "src/lib.rs",
+    "line": 6
+   },
+   {
+    "rule": "R414",
+    "file": "src/lib.rs",
+    "line": 7
+   }
+  ]
+ },
+ {
+  "case": "r414_closure",
+  "rule": "R414",
+  "build": "proved",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "no proof can be generated yet for a const argument of more than 32 bits in a field, an impl's header, a closure or a static; make the type or the function generic in it",
+    "file": "src/lib.rs",
+    "line": 3
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R414",
+    "file": "src/lib.rs",
+    "line": 4,
+    "within": 3
    }
   ]
  },
@@ -2494,7 +3203,8 @@
    {
     "rule": "R501",
     "file": "src/lib.rs",
-    "line": 2
+    "line": 2,
+    "within": 1
    }
   ]
  },
@@ -2539,6 +3249,26 @@
   ]
  },
  {
+  "case": "r503_table",
+  "rule": "R503",
+  "build": "bare",
+  "step": "theorem",
+  "errors": [
+   {
+    "message": "the codegen interfaces don't describe `generated_5515cc7a453fbe40`, so one is out of date, or a constant needs it and the crate's rule lacks `const_eval = True`",
+    "file": "src/lib.rs",
+    "line": 7
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R503",
+    "file": "src/lib.rs",
+    "line": 7
+   }
+  ]
+ },
+ {
   "case": "r601_feature",
   "rule": "R601",
   "build": "plain",
@@ -2562,7 +3292,7 @@
   "case": "r607_as_deref",
   "rule": "R607",
   "build": "plain",
-  "step": "bodies",
+  "step": "object",
   "errors": [
    {
     "message": "`&Name` doesn't implement `ToTarget<Target = &str>`",
@@ -2574,7 +3304,8 @@
    {
     "rule": "R607",
     "file": "src/lib.rs",
-    "line": 12
+    "line": 12,
+    "within": 11
    }
   ]
  },
@@ -2622,7 +3353,7 @@
   "case": "r608_own_trait",
   "rule": "R608",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter",
@@ -2647,7 +3378,7 @@
   "case": "r609_path",
   "rule": "R609",
   "build": "plain",
-  "step": "object",
+  "step": "bodies",
   "errors": [
    {
     "message": "a type parameter can't be `str`, a slice or a `dyn`, even with `?Sized`, so write that type in its place, or make the pointer the parameter",
@@ -2659,7 +3390,8 @@
    {
     "rule": "R609",
     "file": "src/lib.rs",
-    "line": 10
+    "line": 10,
+    "within": 9
    }
   ]
  },
@@ -2667,7 +3399,7 @@
   "case": "r610_to_owned",
   "rule": "R610",
   "build": "plain",
-  "step": "bodies",
+  "step": "object",
   "errors": [
    {
     "message": "`{closure}` doesn't implement `FnOnce<(&str,), Output = String>`",
@@ -2679,7 +3411,8 @@
    {
     "rule": "R610",
     "file": "src/lib.rs",
-    "line": 2
+    "line": 2,
+    "within": 1
    }
   ]
  },
@@ -2687,7 +3420,7 @@
   "case": "r610_deref",
   "rule": "R610",
   "build": "plain",
-  "step": "bodies",
+  "step": "object",
   "errors": [
    {
     "message": "`{closure}` doesn't implement `FnOnce<(&String,), Output = &str>`",
@@ -2704,7 +3437,29 @@
    {
     "rule": "R610",
     "file": "src/lib.rs",
-    "line": 4
+    "line": 4,
+    "within": 3
+   }
+  ]
+ },
+ {
+  "case": "r611_field",
+  "rule": "R611",
+  "build": "plain",
+  "step": "object",
+  "errors": [
+   {
+    "message": "`char` doesn't implement `TryFrom<u8>`",
+    "file": "src/lib.rs",
+    "line": 6
+   }
+  ],
+  "findings": [
+   {
+    "rule": "R611",
+    "file": "src/lib.rs",
+    "line": 6,
+    "within": 5
    }
   ]
  }

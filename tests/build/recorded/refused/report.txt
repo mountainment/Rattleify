@@ -2,6 +2,14 @@ rattleify VERSION (unofficial). Built `//...` with Rattle in /module
 
 Without proofs
   compiles   //app:app
+  compiles   //checks:checks
+  FAILED     //checks:checks.tests  the code of its tests
+      error: not supported yet: `static mut`
+       --> checks/src/lib.rs:9:16
+        |
+      9 |     static mut CALLS: u32 = 0;
+        |                ^^^^^
+      This is R101, `static mut`. Use an atomic, a `Mutex`, or a `thread_local!` with a `Cell`.
   FAILED     //counter:counter
       error: not supported yet: `static mut`
        --> counter/src/lib.rs:1:12

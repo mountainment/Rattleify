@@ -19,8 +19,32 @@
    "kind": "binary",
    "proofs": true,
    "compiled": "passed",
+   "tests_compiled": "passed",
    "built": "not-run",
    "proved": false
+  },
+  {
+   "label": "//checks:checks",
+   "name": "checks",
+   "kind": "library",
+   "proofs": true,
+   "compiled": "passed",
+   "tests_compiled": "failed",
+   "built": "not-run",
+   "proved": false,
+   "errors": [
+    {
+     "pass": "compile",
+     "step": "interface",
+     "message": "not supported yet: `static mut`",
+     "file": "checks/src/lib.rs",
+     "line": 9,
+     "column": 16,
+     "rule": "R101",
+     "tests_only": true,
+     "text": "error: not supported yet: `static mut`\n --> checks/src/lib.rs:9:16\n  |\n9 |     static mut CALLS: u32 = 0;\n  |                ^^^^^\n"
+    }
+   ]
   },
   {
    "label": "//counter:counter",
@@ -28,12 +52,13 @@
    "kind": "library",
    "proofs": true,
    "compiled": "failed",
+   "tests_compiled": "failed",
    "built": "not-run",
    "proved": false,
    "errors": [
     {
      "pass": "compile",
-     "step": "interface",
+     "step": "object",
      "message": "not supported yet: `static mut`",
      "file": "counter/src/lib.rs",
      "line": 1,
@@ -49,6 +74,7 @@
    "kind": "library",
    "proofs": true,
    "compiled": "passed",
+   "tests_compiled": "passed",
    "built": "not-run",
    "proved": false
   },
@@ -58,6 +84,7 @@
    "kind": "library",
    "proofs": true,
    "compiled": "passed",
+   "tests_compiled": "passed",
    "built": "not-run",
    "proved": false
   },
@@ -67,11 +94,17 @@
    "kind": "library",
    "proofs": true,
    "compiled": "passed",
+   "tests_compiled": "passed",
    "built": "not-run",
    "proved": false
   }
  ],
  "tests": [
+  {
+   "label": "//checks:checks_test",
+   "crate": "//checks:checks",
+   "state": "not-run"
+  },
   {
    "label": "//good:good_test",
    "crate": "//good:good",

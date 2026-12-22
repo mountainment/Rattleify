@@ -45,9 +45,9 @@ Each finding has `rule`, `severity`, `message`, and where it applies `file`, `li
 
 The other severities are `behavior` (builds, but runs differently than under rustc), `proof` (needs proof work before it can be called safe), `setup` (a setting for the Bazel rule), `review` (a person has to look) and `info`. They don't stop a build. Report them, and change code for them only if the user asks.
 
-A `review` finding can still be where a build stops. rattleify knows no types, so R607 (`as_deref`), R608 (a `?Sized` parameter), R609 (a path to a trait's method) and R610 (`.map(ToOwned::to_owned)` and its like) list every place that Rattle could refuse, and only some of them are refused. Don't change those ahead of a build. When `rattleify build` names one of these rules under an error, that place is one to change.
+A `review` finding can still be where a build stops. rattleify knows no types, so R607 (`as_deref`), R608 (a `?Sized` parameter), R609 (a path to a trait's method), R610 (`.map(ToOwned::to_owned)` and its like) and R611 (`char::try_from`) list every place that Rattle could refuse, and only some of them are refused. Don't change those ahead of a build. When `rattleify build` names one of these rules under an error, that place is one to change.
 
-A scan with no blocker doesn't mean that the crate compiles. On three crates that the rules weren't written from, the scan named 5 of the 21 places where Rattle then stopped. Every blocker that it named was real. So fix what the scan lists, and expect the build to show more. Never tell the user that a crate is ready for Rattle from a scan alone.
+A scan with no blocker doesn't mean that the crate compiles. On 16 crates that the rules weren't written from, the scan named 23 of the 89 places where Rattle then stopped. Every blocker that it named was real. So fix what the scan lists, and expect the build to show more. Never tell the user that a crate is ready for Rattle from a scan alone.
 
 A finding inside a call of the crate's own macro, such as `cfg_digit!(impl .. {} impl .. {})`, may be in an item that the macro drops on this target. If the build doesn't complain there, leave it.
 
@@ -98,7 +98,7 @@ rattleify build <folder> --json -- --jobs=8  # what follows `--` goes to Bazel
 
 It runs Bazel up to three times, and a pass runs only if the one before it found nothing wrong:
 
-1. `compile`: every crate and its tests, without proofs. Errors in the code show here.
+1. `compile`: every crate, by itself and with its tests, without proofs. Errors in the code show here.
 2. `build`: the module as its rules say, which proves each crate whose rule doesn't say `proved = False`.
 3. `test`: the tests, a port's replay among them. This runs the crate's code.
 
@@ -111,8 +111,8 @@ Bazel's own output goes to standard error, and can be long. The JSON on standard
 | 2 | The build couldn't run. The reason is on standard error. |
 
 - **`ok`** is the same answer as the exit code. **`passes`** lists the passes that ran, each with its Bazel `command` and `exit_code`.
-- **Each of `crates`** has `label`, `compiled` and `built` (`passed`, `failed`, `not-built` or `not-run`), and `proved`. Only `"proved": true` means that Rattle proved the crate. `"built": "passed"` with `"proved": false` is a crate whose rule says `proved = False`: nothing is proved about it.
-- **`errors`** of a crate or a test are Rattle's own, each with `message`, `file` (from the module's folder), `line`, `column` and the full `text`. Where `rule` is set, the error falls under that scan rule, and `rattleify rules <ID>` gives the fix. With no `rule`, go by Rattle's text.
+- **Each of `crates`** has `label`, `compiled` and `built` (`passed`, `failed`, `not-built` or `not-run`), and `proved`. Only `"proved": true` means that Rattle proved the crate. `"built": "passed"` with `"proved": false` is a crate whose rule says `proved = False`: nothing is proved about it. `tests_compiled` is the state of the crate with its tests: if it says `failed` and `compiled` says `passed`, only the test code is wrong.
+- **`errors`** of a crate or a test are Rattle's own, each with `message`, `file` (from the module's folder), `line`, `column` and the full `text`. Where `rule` is set, the error falls under that scan rule, and `rattleify rules <ID>` gives the fix. With no `rule`, go by Rattle's text. `tests_only: true` means that the error is in the code of the tests alone.
 - **Each of `tests`** has `state`, the counts `passed` and `failed`, and `failures`: each failed `#[test]` with its `name`, `reason` and `output`.
 - **`not-built`** means that the crate waited for another one that failed. Fix the ones that say `failed` first.
 

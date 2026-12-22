@@ -2,15 +2,16 @@
 
 `rattleify build` reads what Bazel writes while Rattle builds a module. Rattle runs only on x86-64 Linux and takes hours to build, so the tests can't run it. They play back recordings of real builds instead.
 
-- `sample/`: five crates of a few lines each. `good` and `app` are clean, Rattle refuses `counter` (a `static mut`), the proof of `raw` fails (an `unsafe` block), and a test of `wrong` fails.
-- `record.py`: sets the sample up with `rattleify init`, builds it four times with `rattleify build`, and keeps what Bazel wrote each time
-- `recorded/`: the four runs
+- `sample/`: six crates of a few lines each. `good` and `app` are clean, Rattle refuses `counter` (a `static mut`) and the tests of `checks` (another), the proof of `raw` fails (an `unsafe` block), and a test of `wrong` fails.
+- `record.py`: sets the sample up with `rattleify init`, builds it five times with `rattleify build`, and keeps what Bazel wrote each time
+- `recorded/`: the five runs
 - `bazel`: a shell script that stands in for Bazel in the tests, and plays one recorded run back
 
 | Run | Crates | What happens |
 |---|---|---|
-| `refused` | all five | Rattle refuses `counter`, so the first pass stops the build |
-| `unproved` | without `counter` | everything compiles, and the proof of `raw` fails |
+| `refused` | all six | Rattle refuses `counter`, so the first pass stops the build |
+| `untestable` | without `counter` | every crate compiles, and Rattle refuses the tests of `checks` |
+| `unproved` | without `checks` | everything compiles, and the proof of `raw` fails |
 | `failing` | without `raw` | everything is proved, and a test of `wrong` fails |
 | `clean` | without `wrong` | nothing is wrong |
 

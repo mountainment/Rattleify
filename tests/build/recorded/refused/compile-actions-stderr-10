@@ -1,0 +1,7 @@
+error: not supported yet: `static mut`
+ --> counter/src/lib.rs:1:12
+  |
+1 | static mut COUNT: u32 = 0;
+  |            ^^^^^
+
+found 1 error

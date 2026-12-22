@@ -1,0 +1,7 @@
+error: not supported yet: `static mut`
+ --> checks/src/lib.rs:9:16
+  |
+9 |     static mut CALLS: u32 = 0;
+  |                ^^^^^
+
+found 1 error

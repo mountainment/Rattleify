@@ -268,9 +268,12 @@ fn crate_of<'a>(targets: &'a Targets, label: &str) -> &'a Crate {
 fn compiled_but(failed: &[&str]) -> Vec<String> {
     ["good", "app", "raw", "counter"]
         .iter()
-        .map(|name| {
-            let label = format!("//{name}:{name}.tests");
-            finished(&label, !failed.contains(&label.as_str()))
+        .flat_map(|name| {
+            let own = format!("//{name}:{name}");
+            let twin = format!("{own}.tests");
+            let fails = failed.contains(&own.as_str());
+            let twin_fails = fails || failed.contains(&twin.as_str());
+            [finished(&own, !fails), finished(&twin, !twin_fails)]
         })
         .collect()
 }
@@ -287,8 +290,8 @@ fn the_crates_and_their_tests_are_found() {
         labels,
         ["//good:good", "//app:app", "//raw:raw", "//counter:counter"]
     );
-    assert_eq!(targets.compiled[0], "//good:good.tests");
-    assert_eq!(targets.compiled[1], "//app:app.tests");
+    assert_eq!(targets.crates[0].with_tests(), "//good:good.tests");
+    assert_eq!(targets.crates[0].tests_compiled, Some(State::NotRun));
 
     let good = crate_of(&targets, "//good:good");
     assert_eq!((good.kind, good.proofs), (Kind::Library, true));
@@ -312,8 +315,9 @@ fn the_crates_and_their_tests_are_found() {
 fn an_error_in_the_code_is_reported_once_with_its_rule() {
     let mut all = (module(), nothing_yet());
     // Each step that reads the source prints the error.
-    let mut lines = compiled_but(&["//counter:counter.tests"]);
+    let mut lines = compiled_but(&["//counter:counter"]);
     for step in ["RattleInterface", "RattleBodies", "RattleObject"] {
+        lines.push(failed("//counter:counter", step, "static-mut"));
         lines.push(failed("//counter:counter.tests", step, "static-mut"));
     }
     assert!(!pass("compile", 1, &lines, &mut all));
@@ -347,10 +351,61 @@ fn an_error_in_the_code_is_reported_once_with_its_rule() {
 }
 
 #[test]
+fn an_error_in_the_tests_alone_isnt_the_crates() {
+    let mut all = (module(), nothing_yet());
+    let mut lines = compiled_but(&["//counter:counter.tests"]);
+    lines.push(failed(
+        "//counter:counter.tests",
+        "RattleInterface",
+        "static-mut",
+    ));
+    assert!(!pass("compile", 1, &lines, &mut all));
+    let counter = crate_of(&all.0, "//counter:counter");
+    assert_eq!(counter.compiled, State::Passed);
+    assert_eq!(counter.tests_compiled, Some(State::Failed));
+    assert!(counter.errors[0].tests_only);
+
+    let text = text(&report(all), false);
+    let line = |start: &str| {
+        text.lines()
+            .find(|line| line.starts_with(start))
+            .unwrap_or_else(|| panic!("no `{start}` in {text}"))
+    };
+    line("  compiles   //counter:counter");
+    assert!(
+        line("  FAILED     //counter:counter.tests ").ends_with("  the code of its tests"),
+        "{text}"
+    );
+    assert!(text.contains("static mut COUNT: u32 = 0;"), "{text}");
+    assert!(text.contains("Every crate compiles, but"), "{text}");
+}
+
+#[test]
+fn an_error_in_the_crate_and_its_twin_is_the_crates() {
+    let own = "//counter:counter";
+    let twin = "//counter:counter.tests";
+    // The two are built at the same time, so either can fail first.
+    for order in [[own, twin], [twin, own]] {
+        let mut all = (module(), nothing_yet());
+        let mut lines = compiled_but(&order);
+        for label in order {
+            lines.push(failed(label, "RattleInterface", "static-mut"));
+        }
+        assert!(!pass("compile", 1, &lines, &mut all));
+        let counter = crate_of(&all.0, own);
+        assert_eq!(counter.compiled, State::Failed);
+        assert_eq!(counter.errors.len(), 1);
+        assert!(!counter.errors[0].tests_only);
+        let text = text(&report(all), false);
+        assert!(!text.contains("counter.tests"), "{text}");
+    }
+}
+
+#[test]
 fn a_crate_that_waits_for_a_failed_one_isnt_called_failed() {
     let mut all = (module(), nothing_yet());
-    let mut lines = compiled_but(&["//good:good.tests", "//app:app.tests"]);
-    lines.push(failed("//good:good.tests", "RattleInterface", "static-mut"));
+    let mut lines = compiled_but(&["//good:good", "//app:app"]);
+    lines.push(failed("//good:good", "RattleInterface", "static-mut"));
     assert!(!pass("compile", 1, &lines, &mut all));
     assert_eq!(crate_of(&all.0, "//good:good").compiled, State::Failed);
     let app = crate_of(&all.0, "//app:app");
@@ -456,7 +511,8 @@ fn a_rule_that_refuses_a_target_is_that_crates_error() {
     let more = "Error in fail: @@rattle+//library/heap:heap and @@//good:good.tests are both crates named `heap`, so rename one\nERROR: /m/good/BUILD.bazel:3:15: Analysis of target '//good:good.tests' (config: a7a71fd) failed\nERROR: Build did NOT complete successfully\n";
     let mut all = (module(), nothing_yet());
     let mut lines = compiled_but(&[]);
-    lines.retain(|line| !line.contains("//good:good.tests"));
+    lines.retain(|line| !line.contains("//good:good"));
+    lines.extend([said, more].map(|text| printed(&text.replace("good.tests", "good"))));
     lines.extend([printed(said), printed(more)]);
     assert!(!pass("compile", 1, &lines, &mut all));
 
@@ -473,7 +529,7 @@ fn a_rule_that_refuses_a_target_is_that_crates_error() {
 #[test]
 fn a_failure_that_nothing_explains_gets_bazels_words() {
     let mut all = (module(), nothing_yet());
-    let mut lines = compiled_but(&["//raw:raw.tests"]);
+    let mut lines = compiled_but(&["//raw:raw"]);
     lines.push(printed(
         "ERROR: /m/raw/BUILD.bazel:5:15: no such target '//raw:missing'\nERROR: Build did NOT complete successfully\n",
     ));
@@ -488,7 +544,7 @@ fn a_failure_that_nothing_explains_gets_bazels_words() {
 #[test]
 fn an_error_of_no_crate_here_is_kept() {
     let mut all = (module(), nothing_yet());
-    let mut lines = compiled_but(&["//good:good.tests"]);
+    let mut lines = compiled_but(&["//good:good"]);
     lines.push(failed(
         "@@rattle+//library/std:std",
         "RattleObject",
@@ -641,12 +697,12 @@ fn long_errors_are_cut_unless_all_are_asked_for() {
     };
     let errors = diagnostics("build", &failure);
     let mut short = String::new();
-    errors_text(&mut short, &errors, "build", false);
+    errors_text(&mut short, errors.iter(), false);
     assert!(short.contains("      goal 10\n"), "{short}");
     assert!(!short.contains("goal 11\n"), "{short}");
     assert!(short.contains("      ... and 29 more lines\n"), "{short}");
     let mut whole = String::new();
-    errors_text(&mut whole, &errors, "build", true);
+    errors_text(&mut whole, errors.iter(), true);
     assert!(whole.contains("      goal 39\n"), "{whole}");
 }
 
@@ -682,6 +738,7 @@ fn rattles_words_name_a_rule_where_the_scan_has_none() {
         line: Some(3),
         column: Some(1),
         rule: None,
+        tests_only: false,
         text: String::new(),
     };
     let rule = |message: &str| rule_for(&said(message), &known());
@@ -702,6 +759,37 @@ fn rattles_words_name_a_rule_where_the_scan_has_none() {
         rule("can't read plain/r011_root/src/lib.rt: No such file or directory (os error 2)"),
         Some("R011")
     );
+    let unproved = "no proof can be generated yet for";
+    for (said, expected) in [
+        (
+            "the field `a` of `S` doesn't implement `LoosePartialEq`",
+            "R210",
+        ),
+        ("`char` doesn't implement `TryFrom<u8>`", "R211"),
+        ("this type or trait has no member `try_from`", "R211"),
+        (
+            &format!(
+                "{unproved} a generic method that needs one of its own bound's generic methods, which leads back to it"
+            ),
+            "R408",
+        ),
+        (
+            &format!(
+                "{unproved} a const argument of more than 32 bits in a field, an impl's header, a closure or a static; make the type or the function generic in it"
+            ),
+            "R414",
+        ),
+        (
+            "`impl-H-LocalKey-access` has goals that proofs/ doesn't answer",
+            "R412",
+        ),
+        (
+            "not supported yet: const parameters other than `bool`, `char` and integers of up to 64 bits",
+            "R136",
+        ),
+    ] {
+        assert_eq!(rule(said), Some(expected), "{said}");
+    }
     // These could be about anything.
     assert_eq!(rule("nothing named `Command` is in scope"), None);
     assert_eq!(rule("unknown attribute"), None);
@@ -732,6 +820,7 @@ fn a_failed_proof_gets_the_rule_of_the_unsafe_inside_its_function() {
         line: Some(line),
         column: Some(5),
         rule: None,
+        tests_only: false,
         text: String::new(),
     };
     assert_eq!(rule_for(&at("theorem", 612), &known), Some("R401"));
@@ -756,6 +845,7 @@ fn a_name_thats_missing_is_a_dependencys_if_the_crate_has_one_by_it() {
         line: Some(9),
         column: Some(13),
         rule: None,
+        tests_only: false,
         text: String::new(),
     };
     assert_eq!(
@@ -783,6 +873,7 @@ fn what_the_large_crate_ran_into_is_named() {
         line: None,
         column: None,
         rule: None,
+        tests_only: false,
         text: String::new(),
     };
     let rule = |step: &str, message: &str| rule_for(&said(step, message), &[]);
@@ -871,6 +962,7 @@ fn what_three_unseen_crates_ran_into_is_named() {
         line,
         column: None,
         rule: None,
+        tests_only: false,
         text: String::new(),
     };
     let rule = |step: &str, message: &str| rule_for(&said(step, message, None), &[]);
@@ -951,6 +1043,7 @@ fn a_crate_in_the_modules_own_folder_is_found_too() {
         line: Some(3),
         column: Some(5),
         rule: None,
+        tests_only: false,
         text: String::new(),
     };
     assert_eq!(rule_for(&at("src/lib.rs"), &known), Some("R201"));
@@ -995,14 +1088,14 @@ fn a_long_line_is_cut_and_errors_stand_apart() {
     };
     let errors = diagnostics("build", &failure);
     let mut short = String::new();
-    errors_text(&mut short, &errors, "build", false);
+    errors_text(&mut short, errors.iter(), false);
     let cut = format!("      {}...\n", &wide[..WIDTH_SHOWN]);
     assert_eq!(
         short,
         format!("      error: one\n{cut}\n      error: two\n")
     );
     let mut whole = String::new();
-    errors_text(&mut whole, &errors, "build", true);
+    errors_text(&mut whole, errors.iter(), true);
     assert!(whole.contains(&format!("      {wide}\n")), "{whole}");
 }
 
@@ -1018,6 +1111,7 @@ fn named(refusal: &Value) -> Vec<Option<&'static str>> {
             let mut found = Finding::new(rules::rule(finding["rule"].as_str().unwrap()).id, "");
             found.file = text(&finding["file"]);
             found.line = number(&finding["line"]);
+            found.within = number(&finding["within"]);
             found
         })
         .collect();
@@ -1039,6 +1133,7 @@ fn named(refusal: &Value) -> Vec<Option<&'static str>> {
                 line: number(&error["line"]),
                 column: None,
                 rule: None,
+                tests_only: false,
                 text: String::new(),
             };
             rule_for(&said, &known)
