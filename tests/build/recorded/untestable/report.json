@@ -1,5 +1,5 @@
 {
- "rattleify": "0.4.0",
+ "rattleify": "0.5.0",
  "rattle_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
  "module_root": "/module",
  "pattern": "//...",
@@ -35,7 +35,7 @@
    "errors": [
     {
      "pass": "compile",
-     "step": "bodies",
+     "step": "object",
      "message": "not supported yet: `static mut`",
      "file": "checks/src/lib.rs",
      "line": 9,

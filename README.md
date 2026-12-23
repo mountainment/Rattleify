@@ -15,7 +15,7 @@ Unofficial. Not affiliated with or endorsed by Anthropic.
 
 ## Status
 
-Version 0.4 has five commands: `scan`, `init`, `build`, `port-rules` and `rules`. A comparison for crates that have no recording, and help with proofs are [planned](#roadmap), not written.
+Version 0.5 has five commands: `scan`, `init`, `build`, `port-rules` and `rules` ([what's new](CHANGELOG.md)). A comparison for crates that have no recording, and help with proofs are [planned](#roadmap), not written.
 
 The files that `init` writes follow Rattle's documentation and its own example of an outside project. GitHub checks them whenever the code changes, with a [build of Rattle made by the community](https://github.com/rattle-tools/rattle-toolchain), not by Anthropic. From what `init` wrote, Rattle there:
 
@@ -278,7 +278,7 @@ It runs Bazel in the module's folder up to three times. Each pass runs only if t
 This is a module of four small crates, one of them with an `unsafe` block. The second error of `raw` is left out here:
 
 ```text
-rattleify 0.4.0 (unofficial). Built `//...` with Rattle in /home/you/shop
+rattleify 0.5.0 (unofficial). Built `//...` with Rattle in /home/you/shop
 
 Without proofs (1 s)
   compiles   //app:app

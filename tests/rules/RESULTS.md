@@ -1,4 +1,4 @@
-# What Rattle at 3237c14 does with the cases, by rattleify 0.4.0
+# What Rattle at 3237c14 does with the cases, by rattleify 0.5.0
 
 Written by `tests/rules/check.py --write`. The cases are in `cases.toml`.
 
