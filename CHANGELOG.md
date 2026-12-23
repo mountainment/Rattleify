@@ -15,7 +15,7 @@ The first release since 0.3.0. There was no release 0.4.0: what it was going to 
 ### What was measured
 
 - On 16 published crates that the rules weren't written from, Rattle stopped at 89 places, and the scan had named 23 of them beforehand. **So expect it to find about a quarter of the problems in a new crate**, and the build to find the rest. Every blocker that it named was real.
-- After changes, Rattle proved 20 published crates memory safe, `clap_builder`, `num-bigint` and `regex-syntax` among them. The README says what changed in each.
+- Rattle proved 20 published crates memory safe, `clap_builder`, `num-bigint` and `regex-syntax` among them. Some built as they were, and most needed changes, which the README counts.
 
 ### Changed, if you have scripts
 
